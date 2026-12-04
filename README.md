@@ -31,8 +31,9 @@ of these lists with your own file.
 `scvarsim simulate` builds the synthetic dataset. Expression is modelled per cell population
 with [scReadSim](https://github.com/JSB-UCLA/scReadSim) and
 [scDesign2](https://github.com/JSB-UCLA/scDesign2), and synthetic reads are drawn from real
-reads. Each gene gets an allele-specific expression ratio drawn from a pool of measured
-allelic ratios, and each molecule (cell barcode + UMI) is assigned to one haplotype. RNA
+reads. Each gene gets an allele-specific expression ratio drawn from an empirical
+distribution of allelic ratios (King et al., 2026), and each molecule (cell barcode + UMI) is
+assigned to one haplotype. RNA
 editing is applied read by read at each site's level. Somatic mutations follow a clone tree
 per cell population (beta-splitting topology, exponential branch lengths, Dirichlet clone
 sizes), with mutations placed on branches in proportion to branch length. Sequencing errors
@@ -53,7 +54,13 @@ hours each.
 
 ## Citation
 
-A manuscript describing scVarSim is in preparation.
+*scVarSim enables nucleotide-resolution simulation of single-cell transcriptomes*
+(manuscript in preparation).
+
+The resource files bundle data from DARNED (Kiran & Baranov, *Bioinformatics* 2010) and an
+allelic-ratio distribution from King et al. (2026); the example uses GM12878 data from Osorio
+et al. (2019; GEO GSM3596321, SRA SRR8551677) and dbSNP build 151. COSMIC (Tate et al., 2019)
+is downloaded by the user.
 
 ## License
 
