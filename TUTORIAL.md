@@ -229,12 +229,12 @@ When the simulation finishes, a summary is printed. The numbers vary slightly be
 because reads are drawn at random:
 
 ```
-[scvarsim] done in 2.6 min. Output: example_output
+[scvarsim] done in 3.1 min. Output: example_output
   cells                                      7238
-  read pairs                                 323098
+  read pairs                                 323925
   germline SNPs (with >=1 ALT read)          185
   germline indels (with >=1 ALT read)        4
-  RNA editing sites (with >=1 edited read)   11
+  RNA editing sites (with >=1 edited read)   123
   somatic mutations                          2
 ```
 
@@ -256,13 +256,18 @@ The simulated dataset has the same number of cells as the input and is generated
 - **Sequencing errors.** Errors are added at the position-specific substitution rates
   measured in the input BAM file (fgbio `ErrorRateByReadPosition`).
 
-All model settings are those used to generate the scVarSim 20261110 datasets. Two options
+All model settings are those used to generate the scVarSim 20261110 datasets. Three options
 are available:
 
 - `--replicate 2` (3, ...) simulates an independent replicate with new random seeds.
 - `--cts-fraction 0.1` makes 10% of the RNA editing sites cell-population-specific, as in the
   20261110 datasets: each such site is edited in one randomly chosen cell population only.
   By default (`0`), all editing sites are ubiquitous, that is, edited in every cell.
+- `--error-profile FILE` uses your own sequencing-error profile instead of the one measured in
+  the BAM file. The file is the table written by `fgbio ErrorRateByReadPosition`: one row per
+  read position, with the columns `position`, `error_rate` and the twelve substitution rates
+  `a_to_c_error_rate` ... `t_to_g_error_rate`. The profile of any scVarSim run
+  (`truth/sequencing_error_rates.txt`) can be reused in this way.
 
 ---
 
@@ -286,7 +291,7 @@ example_output/
     ├── somatic_mutations.vcf
     ├── somatic_carrier_cells.tsv   one row per (mutation, carrier cell); has_alt_reads = 1 if the cell has an ALT read
     ├── clone_tree.tsv, cell_clones.tsv          clone trees and the clone of every cell
-    ├── cell_alt_reads.csv.gz, cell_ref_reads.csv.gz   per-cell read counts at every SNP, RNA editing site and somatic mutation
+    ├── cell_allele_counts.tsv.gz   per cell and site: ALT reads, total reads and ALT fraction
     ├── allelic_ratios.tsv, read_haplotypes.tsv.gz   allele-specific expression: ratio per gene, haplotype per read
     └── sequencing_error_rates.txt
 ```
@@ -294,6 +299,11 @@ example_output/
 Read counts in the truth tables refer to the final reads, including sequencing errors. An
 event can be detected only if the reads show it, so restrict the truth to sites with read
 support, for example `alt_reads > 0` or `edited_reads > 0`.
+
+`cell_allele_counts.tsv.gz` gives the single-cell ground truth: for every SNP, indel, RNA
+editing site and somatic mutation, and every cell with at least one covering read, the
+number of reads carrying the alternative (or edited) base, the number of covering reads and
+their ratio (the allelic ratio, or the editing level in that cell).
 
 **Aligning the reads.** Align the reads as 10x data with STARsolo (`index/` is a STAR index
 of your reference genome). The simulated cell barcodes are random sequences, so give STARsolo

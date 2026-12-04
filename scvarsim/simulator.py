@@ -1484,14 +1484,64 @@ def introduce_somatic_mutations_phylo(outdirectory, BED_filename_combined_pre, r
 # run() is the 20261110 driver's main body. The calls, their order and every argument are
 # the same; the driver's module-level path variables became parameters.
 
+def errors_from_profile(profile, outdirectory, synthetic_fastq_prename):
+    """scIsoSim.scRNA_ErrorBase with a user-supplied error profile: the same substitution and
+    FASTQ-sorting steps, but the profile is read from `profile` instead of being measured in
+    the input BAM with fgbio ErrorRateByReadPosition."""
+    import shutil
+    import subprocess
+    real_error_rate_file = outdirectory + "/" + "Real.error_rate_by_read_position.txt"
+    shutil.copyfile(profile, real_error_rate_file)
+    print("[scVarSim] sequencing errors from the supplied profile: %s" % profile)
+    scIsoSim.SubstiError(real_error_rate_file, outdirectory, synthetic_fastq_prename)
+    sort_fastq_read1_cmd = "cat %s/%s.read1.bed2fa.fq | paste - - - - | sort -k1,1 -S 3G | tr '\t' '\n' > %s/%s.ErrorIncluded.read1.bed2fa.sorted.fq" % (outdirectory, synthetic_fastq_prename, outdirectory, synthetic_fastq_prename)
+    sort_fastq_read2_cmd = "cat %s/%s.ErrorIncluded.read2.bed2fa.fq | paste - - - - | sort -k1,1 -S 3G | tr '\t' '\n' > %s/%s.ErrorIncluded.read2.bed2fa.sorted.fq" % (outdirectory, synthetic_fastq_prename, outdirectory, synthetic_fastq_prename)
+    for cmd in (sort_fastq_read1_cmd, sort_fastq_read2_cmd):
+        res = subprocess.run(cmd, shell=True, executable="/bin/bash", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if res.returncode != 0:
+            raise RuntimeError("sorting FASTQ failed: %s\n%s" % (cmd, res.stderr.decode()))
+
+
+ERROR_PROFILE_COLUMNS = ["position", "error_rate",
+                         "a_to_c_error_rate", "a_to_g_error_rate", "a_to_t_error_rate",
+                         "c_to_a_error_rate", "c_to_g_error_rate", "c_to_t_error_rate",
+                         "g_to_a_error_rate", "g_to_c_error_rate", "g_to_t_error_rate",
+                         "t_to_a_error_rate", "t_to_c_error_rate", "t_to_g_error_rate"]
+
+
+def check_error_profile(path, read_len, out_path):
+    """Validate a user error profile (fgbio ErrorRateByReadPosition format) and write it,
+    sorted by read position, to out_path. Returns the number of positions."""
+    prof = pd.read_csv(path, sep="\t")
+    missing = [c for c in ERROR_PROFILE_COLUMNS if c not in prof.columns]
+    if missing:
+        raise ValueError("error profile %s lacks the column(s) %s; it must be the table written "
+                         "by fgbio ErrorRateByReadPosition" % (path, ", ".join(missing)))
+    if "read_number" in prof.columns and prof["read_number"].nunique() > 1:
+        raise ValueError("error profile %s has rows for several reads (read_number %s); keep the "
+                         "rows of the cDNA read only, e.g. awk -F'\\t' 'NR==1 || $1==2' %s"
+                         % (path, sorted(prof["read_number"].unique().tolist()), path))
+    prof = prof.sort_values("position").reset_index(drop=True)
+    rates = prof[ERROR_PROFILE_COLUMNS[1:]]
+    if rates.isna().any().any() or (rates < 0).any().any() or (rates > 1).any().any():
+        raise ValueError("error profile %s: rates must be numbers between 0 and 1" % path)
+    if len(prof) < read_len:
+        print("[scvarsim] note: the error profile covers %d read positions; positions %d-%d get "
+              "no sequencing errors" % (len(prof), len(prof) + 1, read_len))
+    prof.to_csv(out_path, sep="\t", index=False)
+    return len(prof)
+
+
 def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
         snp_vcf, indel_vcf, editing_table,
         somatic_coding_vcf, somatic_noncoding_vcf, allelic_ratio_rds,
         outdir, tools, sample_name="sample", replicate=1, read_len=READ_LEN_20261110,
-        n_cores=8, cts_fraction=0.0, somatic=True):
+        n_cores=8, cts_fraction=0.0, somatic=True, error_profile=None):
     """Simulate one chromosome (one replicate) into `outdir`.
 
     tools: dict with samtools_dir, bedtools_dir, seqtk_dir, fgbio_jar, picard_jar.
+    error_profile: optional fgbio ErrorRateByReadPosition table to use instead of the profile
+    measured in the input BAM (None = measure it, as for the 20261110 data).
     """
     # ---- the driver's "User Input" block, now parameters ----------------------------------
     chr = chrom
@@ -1643,7 +1693,10 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
                     os.remove(tmp_dict_file)
             # Sequencing errors: per-position substitution rates estimated from the input BAM
             # (fgbio ErrorRateByReadPosition), then applied to the synthetic reads.
-            scIsoSim.scRNA_ErrorBase(fgbio_jarfile=fgbio_jarfile, INPUT_bamfile=INPUT_bamfile, referenceGenome_file=referenceGenome_file, outdirectory=outdirectory, synthetic_fastq_prename=BED_filename_combined_pre)
+            if error_profile is None:
+                scIsoSim.scRNA_ErrorBase(fgbio_jarfile=fgbio_jarfile, INPUT_bamfile=INPUT_bamfile, referenceGenome_file=referenceGenome_file, outdirectory=outdirectory, synthetic_fastq_prename=BED_filename_combined_pre)
+            else:
+                errors_from_profile(error_profile, outdirectory, BED_filename_combined_pre)
             # Apply germline SNPs, RNA edits and somatic SNVs (all in read_editing_positions.csv).
             scIsoSim.mutate_fastq_sequences_parallel(read_editing_pos = outdirectory + "/" + "read_editing_positions.csv", input_read1 = outdirectory + "/" + BED_filename_combined_pre + ".ErrorIncluded.read1.bed2fa.sorted.fq", input_read2 = outdirectory + "/" + BED_filename_combined_pre + ".ErrorIncluded.read2.bed2fa.sorted.fq", output_read1 = outdirectory + "/" + BED_filename_combined_pre + ".EditingIncluded_ErrorIncluded.read1.bed2fa.sorted.fq", output_read2 = outdirectory + "/" + BED_filename_combined_pre + ".EditingIncluded_ErrorIncluded.read2.bed2fa.sorted.fq", synthetic_editing = outdirectory + "/" +'Synthetic_RNA_editing_events.csv',outdirectory = outdirectory, ErrorInclude = Embed_seq_error)
             scIsoSim.output_vcf_from_csvs(snv_csv = outdirectory + "/ErrorIncluded_Synthetic_RNA_editing_events.csv", indel_csv = outdirectory + "/" + BED_filename_combined_pre + ".introduced_indel.csv", out_vcf = outdirectory + "/variants.vcf")

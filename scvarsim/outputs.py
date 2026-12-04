@@ -22,9 +22,9 @@ truth/   germline_snps.tsv          SNPs: haplotype, reads with REF / ALT base
          cell_clones.tsv            the clone of every cell
          allelic_ratios.tsv         allele-specific expression: haplotype-0 share per gene
          read_haplotypes.tsv.gz     the haplotype (0/1) of every simulated read
-         cell_alt_reads.csv.gz      per cell: reads carrying ALT at each SNP, editing site
-                                    and somatic mutation (rows: chrom:pos:ref>alt:class)
-         cell_ref_reads.csv.gz      per cell: covering reads without ALT (same layout)
+         cell_allele_counts.tsv.gz  per cell and site: ALT reads, total reads and ALT
+                                    fraction at every SNP, indel, RNA editing site and
+                                    somatic mutation (only cells with >= 1 covering read)
          sequencing_error_rates.txt error profile learned from the input BAM
 
 expression/ gene_counts.tsv.gz, intergene_counts.tsv.gz
@@ -68,12 +68,17 @@ def write_germline_vcf(snp_tsv, indel_tsv, out_vcf):
     sh("bgzip -f '%s' && tabix -f -p vcf '%s.gz'" % (out_vcf, out_vcf))
 
 
-def per_cell_tables(w, t):
-    """Per-cell read counts at every SNP, RNA editing site and somatic mutation.
+def cell_allele_counts(w, t, pre):
+    """Per-cell ALT reads, total reads and ALT fraction at every SNP, indel, RNA editing site
+    and somatic mutation, as one long table (cells without covering reads are omitted).
 
-    The engine writes one row per (site, read orientation); rows of the same site are summed
-    and labelled chrom:pos:ref>alt:class with the genome-strand alleles of the truth tables.
+    SNPs, RNA editing sites and somatic mutations come from the engine's per-cell matrices
+    (one row per site and read orientation; the rows of a site are summed). Indels: the reads
+    carrying each indel come from the engine's indel log, and the reads covering it are found
+    with the engine's own rule (both ends of the indel inside an exon block of the read).
     """
+    import numpy as np
+    from . import engine
     alleles = {}
     for f, cls in (("germline_snps.tsv", "snp"), ("rna_editing_sites.tsv", "RNA_editing"),
                    ("somatic_mutations.tsv", "somatic")):
@@ -82,21 +87,87 @@ def per_cell_tables(w, t):
             alleles.update({(c, int(p), cls): (r, a) for c, p, r, a in
                             zip(d["chrom"], d["pos"], d["ref"], d["alt"])})
     label = {"snp": "SNP", "RNA_editing": "RNA_editing", "somatic": "somatic"}
-    for src, dst in (("ErrorIncluded_edited_events_by_cell_matrix.csv", "cell_alt_reads.csv.gz"),
-                     ("ErrorIncluded_unedited_events_by_cell_matrix.csv", "cell_ref_reads.csv.gz")):
-        if not os.path.exists(w(src)):
-            continue
-        m = pd.read_csv(w(src), index_col=0)
+    parts = []
+    src_alt = w("ErrorIncluded_edited_events_by_cell_matrix.csv")
+    src_ref = w("ErrorIncluded_unedited_events_by_cell_matrix.csv")
+    if os.path.exists(src_alt) and os.path.exists(src_ref):
+        alt = pd.read_csv(src_alt, index_col=0)
+        ref = pd.read_csv(src_ref, index_col=0).reindex(index=alt.index, columns=alt.columns,
+                                                         fill_value=0)
         keys = []
-        for ev in m.index.astype(str):
+        for ev in alt.index.astype(str):
             f = ev.split("-")
             chrom, pos, cls = f[0], int(f[1]), f[-1]
-            ref, alt = alleles.get((chrom, pos, cls), (f[2], f[3]))
-            keys.append("%s:%d:%s>%s:%s" % (chrom, pos, ref, alt, label.get(cls, cls)))
-        m.index = keys
-        m = m.groupby(level=0, sort=False).sum()
-        m.index.name = "site"
-        m.to_csv(t(dst), compression="gzip")
+            r, a = alleles.get((chrom, pos, cls), (f[2], f[3]))
+            keys.append((chrom, pos, r, a, label.get(cls, cls)))
+        idx = pd.MultiIndex.from_tuples(keys, names=["chrom", "pos", "ref", "alt", "class"])
+        alt.index = idx
+        ref.index = idx
+        alt = alt.groupby(level=[0, 1, 2, 3, 4], sort=False).sum()
+        ref = ref.groupby(level=[0, 1, 2, 3, 4], sort=False).sum()
+        a_long = alt.stack()
+        tot_long = a_long + ref.stack()
+        df = pd.DataFrame({"alt_reads": a_long, "total_reads": tot_long})
+        df = df[df["total_reads"] > 0]
+        df.index.names = ["chrom", "pos", "ref", "alt", "class", "cell"]
+        parts.append(df.reset_index())
+
+    ind = pd.read_csv(w("indels.txt"), sep="\t", dtype={"allelic": str})
+    bed12 = pre + ".read.bed12"
+    if len(ind) and os.path.exists(bed12):
+        ibed = w("_indel_positions.bed")
+        ind[["chrom"]].assign(start=ind["pos"] - 1, end=ind["pos"], i=range(len(ind))).to_csv(
+            ibed, sep="\t", header=False, index=False)
+        res = subprocess.run(["bash", "-o", "pipefail", "-c",
+                              "bedtools intersect -a '%s' -b '%s' -wa -wb" % (ibed, bed12)],
+                             stdout=subprocess.PIPE, universal_newlines=True, check=True)
+        os.remove(ibed)
+        cov = {}
+        for line in res.stdout.splitlines():
+            f = line.split("\t")
+            i, rstart, name, strand, bsz, bst = int(f[3]), int(f[5]), f[7], f[9], f[14], f[15]
+            pos, r = int(ind["pos"].iat[i]), str(ind["ref"].iat[i])
+            blocks = engine._parse_bed12_blocks(rstart, bsz, bst)
+            p_read = engine._genomic_pos_to_read_pos(pos, blocks, strand)
+            if p_read is None or engine._genomic_pos_to_read_pos(pos + len(r) - 1, blocks, strand) is None:
+                continue
+            if not (0 <= p_read - 1 < sum(e - b for b, e in blocks)):
+                continue
+            cov[(i, name[:16])] = cov.get((i, name[:16]), 0) + 1
+        alt_n = {}
+        ind_csv = pre + ".introduced_indel.csv"
+        if os.path.exists(ind_csv) and os.path.getsize(ind_csv) > 0:
+            ir = pd.read_csv(ind_csv, usecols=["read_name", "indel_chrom", "indel_genome_pos",
+                                               "indel_ref", "indel_alt"])
+            key = {(c, int(p), str(r), str(a)): i for i, (c, p, r, a) in
+                   enumerate(zip(ind["chrom"], ind["pos"], ind["ref"], ind["alt"]))}
+            for c, p, r, a, rn in zip(ir["indel_chrom"], ir["indel_genome_pos"], ir["indel_ref"],
+                                      ir["indel_alt"], ir["read_name"]):
+                i = key.get((c, int(p), str(r), str(a)))
+                if i is not None:
+                    alt_n[(i, rn[:16])] = alt_n.get((i, rn[:16]), 0) + 1
+        # reads covering each indel (all cells), also for indels that no read carries
+        depth = [0] * len(ind)
+        for (i, cell), n in cov.items():
+            depth[i] += n
+        gi = pd.read_csv(t("germline_indels.tsv"), sep="\t", dtype={"haplotype": str})
+        dmap = {(c, int(p), str(r), str(a)): depth[i] for i, (c, p, r, a) in
+                enumerate(zip(ind["chrom"], ind["pos"], ind["ref"], ind["alt"]))}
+        gi["reads_covering"] = [dmap.get((c, int(p), str(r), str(a)), rc) for c, p, r, a, rc in
+                                zip(gi["chrom"], gi["pos"], gi["ref"], gi["alt"], gi["reads_covering"])]
+        gi.to_csv(t("germline_indels.tsv"), sep="\t", index=False)
+        rows = []
+        for (i, cell), n in cov.items():
+            rows.append((ind["chrom"].iat[i], int(ind["pos"].iat[i]), ind["ref"].iat[i],
+                         ind["alt"].iat[i], "indel", cell, alt_n.get((i, cell), 0), n))
+        parts.append(pd.DataFrame(rows, columns=["chrom", "pos", "ref", "alt", "class", "cell",
+                                                 "alt_reads", "total_reads"]))
+    if not parts:
+        return
+    out = pd.concat(parts, ignore_index=True)
+    out["alt_fraction"] = (out["alt_reads"] / out["total_reads"]).round(4)
+    out = out.sort_values(["chrom", "pos", "class", "cell"])
+    out.to_csv(t("cell_allele_counts.tsv.gz"), sep="\t", index=False, compression="gzip")
 
 
 def expression_matrices(w, name, outdir, barcodes):
@@ -206,7 +277,7 @@ def organize(work, out, name, threads=4, keep_work=False):
             shutil.copy(w(src), t(dst))
     if os.path.exists(pre + ".read_alleles.txt"):
         sh("bgzip -@ %d -c '%s' > '%s'" % (threads, pre + ".read_alleles.txt", t("read_haplotypes.tsv.gz")))
-    per_cell_tables(w, t)
+    cell_allele_counts(w, t, pre)
     expression_matrices(w, name, os.path.join(out, "expression"), cells["barcode"].tolist())
     with open(os.path.join(out, "README.txt"), "w") as fh:
         fh.write(README.format(name=name))

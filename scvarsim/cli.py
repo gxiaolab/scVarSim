@@ -54,6 +54,16 @@ def cmd_simulate(a):
     out = os.path.abspath(a.out)
     work = os.path.join(out, "work")
     os.makedirs(out, exist_ok=True)
+    profile = None
+    if a.error_profile:
+        if not os.path.exists(a.error_profile):
+            sys.exit("scvarsim simulate: error profile not found: %s" % a.error_profile)
+        profile = os.path.join(out, "error_profile.tsv")
+        try:
+            n = simulator.check_error_profile(a.error_profile, m["read_length"], profile)
+        except ValueError as err:
+            sys.exit("scvarsim simulate: %s" % err)
+        print("[scvarsim] sequencing errors: your profile %s (%d read positions)" % (a.error_profile, n))
     t0 = time.time()
     print("[scvarsim] scVarSim %s | %s | replicate %d | read length %d | %d threads | "
           "cell-type-specific editing fraction %.2f"
@@ -65,7 +75,7 @@ def cmd_simulate(a):
                   somatic_noncoding_vcf=p("somatic_noncoding"), allelic_ratio_rds=pool,
                   outdir=work, tools=tools, sample_name=m["sample_name"],
                   replicate=a.replicate, read_len=m["read_length"], n_cores=a.threads,
-                  cts_fraction=a.cts_fraction, somatic=somatic)
+                  cts_fraction=a.cts_fraction, somatic=somatic, error_profile=profile)
     print("[scvarsim] collecting results")
     summary = organize(work, out, m["sample_name"], threads=a.threads, keep_work=a.keep_work)
     with open(os.path.join(out, "summary.txt"), "w") as fh:
@@ -125,6 +135,10 @@ def main(argv=None):
     ps.add_argument("--cts-fraction", type=float, default=0.0,
                     help="fraction of RNA editing sites edited in only one cell population "
                          "(0 = every site edited in every cell; the 20261110 data used 0.10)")
+    ps.add_argument("--error-profile",
+                    help="sequencing-error profile to use instead of the one measured in the BAM: "
+                         "a table written by fgbio ErrorRateByReadPosition (one row per read "
+                         "position), e.g. truth/sequencing_error_rates.txt of another run")
     ps.add_argument("--ase-pool", help="allelic_ratio_all_pooled.rds (default: from --resources)")
     ps.add_argument("--keep-work", action="store_true",
                     help="keep the intermediate files in <out>/work (large)")
