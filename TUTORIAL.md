@@ -1,28 +1,33 @@
 # scVarSim tutorial
 
-scVarSim learns from a real 10x Genomics single-cell RNA-seq (scRNA-seq) dataset and
-produces a simulated dataset of the same kind in which every nucleotide-level event is
-known: germline SNPs and indels, RNA editing sites and somatic mutations. Because the ground
-truth is complete, the simulated data can be used to measure how accurately variant callers,
-RNA-editing detectors and somatic-mutation callers perform on single-cell data.
+scVarSim is a reference data-driven framework for simulating single-cell RNA sequencing
+(scRNA-seq) reads with ground truth for germline variants (single-nucleotide polymorphisms,
+SNPs, and small insertions and deletions, indels), somatic mutations and RNA editing events
+at single-cell and pseudobulk resolution. Using aligned reads from a 10x Genomics Chromium 3′
+dataset as reference, scVarSim jointly models gene expression, genomic read coverage,
+transcript splicing, allele-specific expression, somatic clonal structure and
+sequencing-error profiles. The synthetic data enable systematic benchmarking of variant
+calling, RNA editing detection and somatic mutation detection methods.
 
-You provide a **BAM file from 10x Chromium 3′ data** together with the **reference genome**
-it was aligned to. scVarSim then runs in three steps:
+The input is a BAM file of 10x Genomics Chromium 3′ scRNA-seq data together with the
+reference genome to which it was aligned. A simulation comprises three stages:
 
-| step | command | result |
+| stage | command | output |
 |---|---|---|
-| 1 | `scvarsim prepare` | lists of SNPs, indels, RNA editing sites and somatic mutation sites for the simulation |
-| 2 | `scvarsim simulate` | simulated reads (FASTQ) and their ground truth |
-| 3 | your own tools | align the reads, run your caller and compare its output with the ground truth |
+| 1. Preprocessing and inference of ground-truth events | `scvarsim prepare` | filtered reads and the SNPs, indels, RNA editing sites and somatic mutation candidates to be simulated |
+| 2. Simulation | `scvarsim simulate` | synthetic FASTQ files and ground-truth annotations |
+| 3. Benchmarking | user-supplied tools | alignment of the synthetic reads, detection of variants or editing sites, and comparison with the ground truth |
 
-scVarSim simulates one chromosome at a time. The example below runs in about 5 minutes on
-4 CPU cores; a full chromosome takes several hours on a compute node.
+Simulations are performed per chromosome. The example dataset is simulated in approximately
+5 min on four CPU cores; a complete chromosome requires several hours on a compute node
+(see Troubleshooting).
 
 ---
 
 ## 0. Installation
 
-You need Linux and [conda](https://conda-forge.org/download/). Install scVarSim once:
+scVarSim runs on Linux. The conda environment specifies the software versions used to
+generate the scVarSim 20261110 datasets:
 
 ```bash
 git clone https://github.com/gxiaolab/scVarSim.git
@@ -34,8 +39,10 @@ pip install .
 scvarsim check                               # the last line should read "All good."
 ```
 
-Then download the scVarSim resource files (the allele-specific expression model and the
-DARNED RNA editing database, lifted over to GRCh38) and the example data:
+The resource files comprise the empirical distribution of allelic ratios used to model
+allele-specific expression (King et al., 2026) and the DARNED RNA editing database (Kiran
+and Baranov, 2010) converted from hg19 to GRCh38 coordinates. Download them together with the
+example dataset:
 
 ```bash
 wget https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_resources.tar.gz
@@ -44,13 +51,14 @@ tar -xzf scvarsim_resources.tar.gz
 tar -xzf scvarsim_example.tar.gz
 ```
 
-The example data are 10x Chromium 3′ v2 reads from the GM12878 cell line (7,238 cells),
-restricted to a 1-Mb region of chromosome 19, together with the matching reference sequence,
-gene annotation and dbSNP subset.
+The example dataset comprises 10x Genomics Chromium 3′ v2 scRNA-seq reads of the human
+lymphoblastoid cell line GM12878 (Osorio et al., 2019; 7,238 cells), restricted to a 1-Mb
+region of chromosome 19 (45.0–46.0 Mb), together with the corresponding GRCh38 sequence,
+GENCODE v42 annotation and dbSNP (build 151) common variants.
 
-**COSMIC.** Somatic mutation sites are taken from COSMIC, which we cannot redistribute.
-Register at COSMIC (free for academic use), download the two GRCh38 files below and unpack
-them into a folder called `cosmic`:
+**COSMIC.** Somatic mutation candidates are drawn from the COSMIC catalog (Tate et al.,
+2019), which cannot be redistributed. After registration (free for academic use), download
+the following GRCh38 files and extract them into a directory named `cosmic`:
 
 - Genome Screens Mutant VCF (normalized): <https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal>
 - Non Coding Variants VCF (normalized): <https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal>
@@ -61,11 +69,11 @@ for f in Cosmic_*_VcfNormal_*_GRCh38.tar; do tar -xf "$f" -C cosmic; done
 ls cosmic/*.vcf.gz      # Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz, Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz
 ```
 
-We used COSMIC v104; later releases can be used in the same way.
+COSMIC v104 was used for the scVarSim 20261110 datasets; later releases are supported.
 
 ---
 
-## 1. Find the variants in the BAM file
+## 1. Preprocessing and inference of ground-truth events
 
 ```bash
 scvarsim prepare \
@@ -81,31 +89,34 @@ scvarsim prepare \
   --out example_inputs --threads 4
 ```
 
-This command does three things.
+`scvarsim prepare` processes the input BAM file in three steps.
 
-1. **It cleans the BAM file.** Reads without a cell barcode or UMI are removed, PCR
-   duplicates are removed within each cell (`umi_tools dedup`), and two kinds of reads that
-   cannot be copied faithfully are discarded: reads that are both soft-clipped and spliced,
-   and reads with an intron longer than 10 kb.
-2. **It finds candidate variants**, pooling all cells. Candidate SNPs, indels and somatic
-   mutations are called with `bcftools mpileup` and `bcftools call` (mapping quality ≥ 20,
-   base quality ≥ 20, variant quality ≥ 20). Candidate RNA editing sites are the DARNED
-   positions at which `samtools mpileup` (mapping and base quality ≥ 20) finds at least 3
-   reads with the reference base and at least 3 reads with the edited base.
-3. **It assigns each candidate to one class**:
+1. **Read filtering.** Reads lacking a cell barcode (`CB`) or UMI (`UB`) tag are removed, and
+   PCR duplicates are collapsed within each cell (`umi_tools dedup`, exact UMI matching). Two
+   classes of reads that produce systematic artifacts during read reconstruction are
+   excluded: reads that are both soft-clipped and spliced, and reads spanning an intron
+   longer than 10 kb.
+2. **Candidate detection.** Reads are aggregated across all cells. Candidate germline
+   variants and somatic mutations are called with `bcftools mpileup` and `bcftools call -mv`
+   (minimum mapping and base quality 20; variant quality ≥ 20). Candidate RNA editing sites
+   are identified at DARNED positions with `samtools mpileup` (minimum mapping and base
+   quality 20) and retained if supported by at least three reads carrying the reference
+   allele and three reads carrying the edited allele.
+3. **Assignment to event classes.** Candidates are matched to the reference databases by
+   genomic position and reference and alternative alleles:
 
-   | class | candidates | kept if | how it is simulated |
+   | event class | candidates | inclusion criterion | model |
    |---|---|---|---|
-   | germline SNP or indel | bcftools calls | listed in dbSNP | allele frequency (ALT reads ÷ all reads) > 0.9: on both haplotypes (homozygous); otherwise on one haplotype chosen at random |
-   | RNA editing site | DARNED positions with ≥ 3 reference and ≥ 3 edited reads | ≥ 3 reads come from the site's own RNA strand, the only reads that can be edited | edited in every cell; editing level = edited reads ÷ all reads at the site |
-   | somatic mutation site | bcftools calls | listed in COSMIC | classed as coding or noncoding according to the COSMIC file |
+   | germline SNP or indel | variant calls | listed in dbSNP | variants with an allele frequency (AF; alternative-allele reads divided by total reads, aggregated across cells) > 0.9 are modeled as homozygous and assigned to both haplotypes; all other variants are modeled as heterozygous and assigned to one randomly selected haplotype |
+   | RNA editing site | DARNED positions with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited | modeled as ubiquitous (edited in all cell populations); the site-specific editing level is estimated as the number of edited reads divided by the total number of reads at the site |
+   | somatic mutation | variant calls | listed in COSMIC | single-nucleotide variants, classified as coding or non-coding according to the COSMIC catalog |
 
-   The classes do not overlap, and they take priority in the order of the table, as in the
-   scVarSim 20261110 datasets: a position used by a germline variant is not used for RNA
-   editing or somatic mutations, and a position used by an RNA editing site is not used for
-   somatic mutations.
+   The event classes are mutually exclusive and are assigned hierarchically, as in the
+   scVarSim 20261110 datasets: positions of germline variants are excluded from the RNA
+   editing and somatic sets, and positions of RNA editing sites are excluded from the
+   somatic set.
 
-When it finishes, `prepare` prints a summary:
+On completion, `scvarsim prepare` reports the number of events in each class:
 
 ```
   variant list                        sites   source
@@ -116,33 +127,32 @@ When it finishes, `prepare` prints a summary:
   somatic candidates (noncoding)          1
 ```
 
-Editing sites whose level falls outside 0.01-0.99 are reported in a note and skipped by the
-simulator, as for the 20261110 data.
+Editing sites with an estimated editing level outside 0.01–0.99 are excluded from the
+simulation, as in the scVarSim 20261110 datasets. Because GM12878 is a non-malignant cell
+line, few variant calls match COSMIC; additional somatic mutations can be specified by the
+user (see below).
 
-GM12878 is a normal cell line, so few of its variants are listed in COSMIC. To simulate more
-somatic mutations, supply your own list (see below).
-
-**Using your own data.** Use the output of Cell Ranger or STARsolo and the reference it was
-aligned to:
+**Input data.** Cell Ranger and STARsolo outputs are supported, together with the reference
+genome and annotation used for alignment:
 
 | option | Cell Ranger | STARsolo |
 |---|---|---|
-| `--bam` | `outs/possorted_genome_bam.bam` | `Aligned.sortedByCoord.out.bam` (run with `--outSAMattributes CB UB`) |
+| `--bam` | `outs/possorted_genome_bam.bam` | `Aligned.sortedByCoord.out.bam` (generated with `--outSAMattributes CB UB`) |
 | `--barcodes` | `outs/filtered_feature_bc_matrix/barcodes.tsv.gz` | `Solo.out/Gene/filtered/barcodes.tsv` |
-| `--ref` | `refdata-*/fasta/genome.fa` | the FASTA file used to build the index |
-| `--annotation` | `refdata-*/genes/genes.gtf(.gz)` | the GTF or GFF3 file used to build the index |
+| `--ref` | `refdata-*/fasta/genome.fa` | FASTA file used to build the index |
+| `--annotation` | `refdata-*/genes/genes.gtf(.gz)` | GTF or GFF3 file used to build the index |
 
-For `--dbsnp`, download dbSNP build 151 from NCBI (both files):
-`https://ftp.ncbi.nih.gov/snp/organisms/human_9606_b151_GRCh38p7/VCF/00-common_all.vcf.gz`
-and the matching `.tbi` index. Chromosome names must have the form `chr1`, `chr2`, ... (as in
-GENCODE, UCSC and 10x Genomics references). Run `prepare` and `simulate` once for each
-chromosome.
+dbSNP build 151 common variants are available from NCBI
+(`https://ftp.ncbi.nih.gov/snp/organisms/human_9606_b151_GRCh38p7/VCF/00-common_all.vcf.gz`
+and the corresponding `.tbi` index). Chromosome names must follow the `chr1`, `chr2`, …
+convention used by GENCODE, UCSC and 10x Genomics references. Stages 1 and 2 are run
+separately for each chromosome.
 
-### Supplying your own variant lists (optional)
+### User-specified ground-truth events (optional)
 
-Each of the four options below replaces one class of variants; the classes you do not supply
-are still derived from the BAM file. The example folder contains a template for each option.
-When all four are supplied, no database is needed:
+Each of the following options replaces the corresponding inferred event class; classes that
+are not specified are inferred from the input BAM file. Template files are provided in the
+example directory. When all four classes are specified, no external database is required:
 
 ```bash
 scvarsim prepare \
@@ -159,10 +169,12 @@ scvarsim prepare \
   --out my_inputs --threads 4
 ```
 
-Tables are tab-separated text files with a header line and may be gzip-compressed. Positions
-are 1-based, column names are not case-sensitive, and only rows on `--chrom` are used.
+Tables are tab-delimited text files with a header line and may be gzip-compressed. Positions
+are 1-based, column names are case-insensitive, and only records on the chromosome given by
+`--chrom` are used.
 
-**`--snps` and `--indels`** (templates `my_snps.tsv` and `my_indels.vcf`): a table or a VCF file.
+**`--snps` and `--indels`** (templates `my_snps.tsv` and `my_indels.vcf`) accept a table or a
+VCF file:
 
 ```
 chrom   pos       ref   alt   genotype
@@ -173,14 +185,15 @@ chr19   45013373  T     A     0/1
 chr19   45011443  T     G
 ```
 
-The optional `genotype` column states which haplotype carries the alternative allele: `1|0`
-for haplotype 0, `0|1` for haplotype 1 and `1|1` for both (homozygous). An unphased genotype
-(`0/1`) or an empty field places the variant on one haplotype chosen at random. In a VCF file,
-the `GT` field of the first sample is read in the same way. The same file can be given to both
-options: `--snps` uses its single-base substitutions and `--indels` its insertions and
+The optional `genotype` column specifies the haplotype carrying the alternative allele, in
+VCF notation: `1|0` (haplotype 0), `0|1` (haplotype 1) or `1|1` (both haplotypes;
+homozygous). Variants with unphased (`0/1`) or missing genotypes are assigned to one randomly
+selected haplotype. For VCF input, the `GT` field of the first sample is interpreted in the
+same way. A single file containing both variant types may be supplied to both options:
+`--snps` retains single-nucleotide substitutions and `--indels` retains insertions and
 deletions.
 
-**`--editing`** (template `my_editing.tsv`): a table.
+**`--editing`** (template `my_editing.tsv`) accepts a table:
 
 ```
 chrom   pos       strand   level
@@ -189,14 +202,14 @@ chr19   45694258  +
 chr19   45636729  -        0.10
 ```
 
-`strand` is the strand of the edited RNA. By default the site is treated as A-to-I editing,
-which appears in genome coordinates as `A>G` on the `+` strand and `T>C` on the `-` strand.
-For other types of editing, add `ref` and `alt` columns giving the genome-strand bases (for
-example `C`, `T` and strand `+` for C-to-U editing). The optional `level` (0.01-0.99) is the
-fraction of reads that are edited; if it is left empty, scVarSim measures it in the BAM file
-as edited reads divided by all reads at the site.
+The `strand` column specifies the transcribed strand of the edited RNA. Sites are modeled as
+A-to-I editing (A>G on the plus strand and T>C on the minus strand, in genomic coordinates)
+unless `ref` and `alt` columns specify other alleles on the genomic strand (for example, `C`,
+`T` and strand `+` for C-to-U editing). The optional `level` column (0.01–0.99) specifies the
+site-specific editing level; if it is omitted, the level is estimated from the input BAM file
+as the number of edited reads divided by the total number of reads at the site.
 
-**`--somatic`** (template `my_somatic.tsv`): a table or a VCF file.
+**`--somatic`** (template `my_somatic.tsv`) accepts a table or a VCF file:
 
 ```
 chrom   pos       ref   alt   class
@@ -208,25 +221,73 @@ chr19   45063610  C     T
 chr19   45120212  T     C
 ```
 
-Only single-base substitutions are accepted. The optional `class` is `coding` or
-`noncoding`; when it is empty, sites inside a protein-coding exon of the annotation are
-classed as coding. For each chromosome, scVarSim places up to 200 coding and 200 noncoding
-mutations, chosen at random from the listed sites that are covered by simulated reads.
+Only single-nucleotide substitutions are supported. The optional `class` column (`coding` or
+`noncoding`) assigns each site to one of two candidate pools; if it is omitted, sites within
+annotated coding sequences (CDS) are classified as coding. For each chromosome, up to 200
+coding and 200 non-coding mutations are sampled uniformly from the listed sites that are
+expressed in the simulated data.
 
-The variant classes do not overlap: a position used by a germline SNP or indel is removed
-from the RNA editing and somatic lists, and a position used by an RNA editing site is removed
-from the somatic list. Add `--no-somatic` to simulate no somatic mutations.
+User-specified events are subject to the same hierarchy as inferred events: positions of
+germline variants are excluded from the RNA editing and somatic sets, and positions of RNA
+editing sites are excluded from the somatic set. Somatic mutations can be omitted with
+`--no-somatic`.
+
+### User-specified cell populations (optional)
+
+By default, cells are partitioned into populations by Louvain clustering of the
+gene-by-cell UMI count matrix (Seurat). Predefined cell-population labels, such as annotated
+cell types, can instead be supplied with `--cell-labels`, as a table assigning each cell
+barcode to a population (template `my_cell_labels.tsv`):
+
+```
+barcode            cell_population
+AAACCTGAGACCCACC   pop11
+AAACCTGAGAGGTAGA   pop5
+```
+
+Every barcode listed in `--barcodes` must be labeled; the Cell Ranger GEM-well suffix (`-1`)
+is permitted. The labels are used to fit the expression model of each population, to
+construct one clonal phylogeny per population and to define cell-population-specific RNA
+editing. When labels are supplied, individual RNA editing sites can be designated as
+cell-population-specific by adding a `cell_population` column to the editing table (template
+`my_editing_by_population.tsv`):
+
+```
+chrom   pos       strand   level   cell_population
+chr19   45703832  +                pop1
+chr19   45694258  +
+chr19   45636729  -        0.30    pop2
+chr19   45680406  +        0.40
+```
+
+Editing at a designated site is restricted to reads from cells of the specified population;
+sites without a population are modeled as ubiquitous. For example:
+
+```bash
+scvarsim prepare \
+  --bam         scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes    scvarsim_example/barcodes.tsv.gz \
+  --ref         scvarsim_example/chr19.fa \
+  --annotation  scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom       chr19 \
+  --resources   scvarsim_resources \
+  --dbsnp       scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --no-somatic \
+  --cell-labels scvarsim_example/my_cell_labels.tsv \
+  --editing     scvarsim_example/my_editing_by_population.tsv \
+  --out labels_inputs --threads 4
+```
 
 ---
 
-## 2. Simulate
+## 2. Simulation
 
 ```bash
 scvarsim simulate --inputs example_inputs --out example_output --threads 4
 ```
 
-When the simulation finishes, a summary is printed. The numbers vary slightly between runs
-because reads are drawn at random:
+On completion, a summary is reported; values vary slightly between runs owing to stochastic
+sampling:
 
 ```
 [scvarsim] done in 3.1 min. Output: example_output
@@ -238,76 +299,96 @@ because reads are drawn at random:
   somatic mutations                          2
 ```
 
-The simulated dataset has the same number of cells as the input and is generated as follows:
+The synthetic dataset contains the same number of cells as the input and is generated as
+described in the manuscript (Methods):
 
-- **Gene expression.** Cells are grouped into cell populations, and gene-by-cell and
-  intergene-by-cell UMI counts are drawn from models fitted to each population (scDesign2).
-  Reads are copied from real reads (scReadSim) with their splicing patterns, so coverage and
-  splicing resemble the input data.
-- **Haplotypes and allele-specific expression.** Each gene receives an allelic ratio drawn
-  from an empirical distribution, and every mRNA molecule (one cell barcode and UMI) comes
-  from a single haplotype. Reads carry the SNPs and indels of their haplotype.
-- **RNA editing.** Each read from the RNA strand of an editing site is edited with a
-  probability equal to the site's editing level. 10x reads preserve the RNA strand; reads
-  from the opposite strand are never edited.
-- **Somatic mutations.** Each cell population receives its own clone tree. Mutations are
-  assigned to branches in proportion to branch length and are carried by every cell that
-  descends from that branch.
-- **Sequencing errors.** Errors are added at the position-specific substitution rates
-  measured in the input BAM file (fgbio `ErrorRateByReadPosition`).
+- **Gene expression and read coverage.** Gene-by-cell and intergene-by-cell UMI count
+  matrices are simulated with scDesign2 models fitted to each cell population (user-supplied
+  labels or Louvain clusters). Synthetic reads are generated with scReadSim by resampling
+  UMIs and read 2 start positions from the input data; for each synthetic read, an exon-block
+  structure is sampled from real reads with the same start position, preserving splicing
+  patterns.
+- **Allelic structure.** An allelic expression ratio is sampled for each gene or intergene
+  from an empirical distribution (King et al., 2026). Within each cell, reads are grouped by
+  UMI and one haplotype is sampled per group, so that all reads derived from the same
+  molecule share the same allelic origin. SNPs and indels are embedded according to their
+  haplotype assignments.
+- **RNA editing.** Reads from the annotated strand of an editing site are edited with
+  probability equal to the site-specific editing level, independently of haplotype; reads
+  from the opposite strand remain unedited.
+- **Somatic mutations.** For each cell population, a clonal phylogeny is generated with the
+  Aldous beta-splitting model (β = 0, the Yule model) and exponentially distributed branch
+  lengths (mean 1), as in SimSCSnTree; clone proportions are drawn from a symmetric
+  Dirichlet distribution (α = 1) and cells are assigned to clones by multinomial sampling,
+  as in cardelino. Mutations are allocated to cell populations in proportion to their size
+  and, within each phylogeny, to branches with probability proportional to branch length.
+  Under the infinite-sites assumption, each mutation is inherited by all cells of the
+  mutation-bearing clone and its descendant clones. Mutation positions are sampled uniformly
+  from expressed candidate sites, each mutation is required to be supported by at least one
+  alternative-allele read from its carrier cells, and mutations are introduced into reads
+  from haplotype 0.
+- **Sequencing errors.** Substitution errors are introduced according to position-specific
+  nucleotide substitution probabilities estimated from the input reads with fgbio
+  `ErrorRateByReadPosition`, and base qualities are assigned accordingly.
 
-All model settings are those used to generate the scVarSim 20261110 datasets. Three options
-are available:
+All model parameters correspond to those used to generate the scVarSim 20261110 datasets. The
+following options are available:
 
-- `--replicate 2` (3, ...) simulates an independent replicate with new random seeds.
-- `--cts-fraction 0.1` makes 10% of the RNA editing sites cell-population-specific, as in the
-  20261110 datasets: each such site is edited in one randomly chosen cell population only.
-  By default (`0`), all editing sites are ubiquitous, that is, edited in every cell.
-- `--error-profile FILE` uses your own sequencing-error profile instead of the one measured in
-  the BAM file. The file is the table written by `fgbio ErrorRateByReadPosition`: one row per
-  read position, with the columns `position`, `error_rate` and the twelve substitution rates
-  `a_to_c_error_rate` ... `t_to_g_error_rate`. The profile of any scVarSim run
-  (`truth/sequencing_error_rates.txt`) can be reused in this way.
+- `--replicate 2` (3, …) generates an independent simulation replicate; replicate *r* uses
+  random seeds offset by 1,000 × (*r* − 1).
+- `--cts-fraction 0.1` designates the specified fraction of RNA editing sites as
+  cell-population-specific, each assigned to a randomly selected population (0.1 was used for
+  the scVarSim 20261110 datasets). By default (0), all sites are ubiquitous. This option
+  cannot be combined with user-specified population assignments of editing sites.
+- `--error-profile FILE` replaces the error profile estimated from the input BAM file with a
+  user-specified profile in the format written by fgbio `ErrorRateByReadPosition`: one row
+  per read position, with the columns `position`, `error_rate` and the twelve substitution
+  rates `a_to_c_error_rate` to `t_to_g_error_rate`. Profiles of previous simulations
+  (`truth/sequencing_error_rates.txt`) can be reused.
 
 ---
 
-## 3. Using the output
+## 3. Output and benchmarking
 
 ```
 example_output/
 ├── reads/
-│   ├── GM12878_chr19_example_S1_L001_R1_001.fastq.gz   cell barcode (16 bp) + UMI (10 bp)
-│   └── GM12878_chr19_example_S1_L001_R2_001.fastq.gz   cDNA read
-├── cells.tsv                       cell barcode and cell population of every simulated cell
+│   ├── GM12878_chr19_example_S1_L001_R1_001.fastq.gz   read 1: cell barcode (16 nt) and UMI (10 nt)
+│   └── GM12878_chr19_example_S1_L001_R2_001.fastq.gz   read 2: cDNA
+├── cells.tsv                       synthetic cell barcodes and cell-population labels
 ├── expression/
-│   ├── gene_counts.tsv.gz          simulated UMI counts, gene × cell
-│   └── intergene_counts.tsv.gz     simulated UMI counts, intergenic region × cell
+│   ├── gene_counts.tsv.gz          synthetic gene-by-cell UMI count matrix
+│   └── intergene_counts.tsv.gz     synthetic intergene-by-cell UMI count matrix
 └── truth/
-    ├── germline_snps.tsv           chrom pos ref alt haplotype ref_reads alt_reads
-    ├── germline_indels.tsv         chrom pos ref alt haplotype alt_reads reads_covering
-    ├── germline_variants.vcf.gz    the SNPs and indels carried by at least one read
-    ├── rna_editing_sites.tsv       chrom pos ref alt strand level edited_reads unedited_reads cell_population
-    ├── somatic_mutations.tsv       one row per mutation: clone, cell population, carrier cells, ALT reads
-    ├── somatic_mutations.vcf
-    ├── somatic_carrier_cells.tsv   one row per (mutation, carrier cell); has_alt_reads = 1 if the cell has an ALT read
-    ├── clone_tree.tsv, cell_clones.tsv          clone trees and the clone of every cell
-    ├── cell_allele_counts.tsv.gz   per cell and site: ALT reads, total reads and ALT fraction
-    ├── allelic_ratios.tsv, read_haplotypes.tsv.gz   allele-specific expression: ratio per gene, haplotype per read
-    └── sequencing_error_rates.txt
+    ├── germline_snps.tsv           SNPs: haplotype, reference- and alternative-allele read counts
+    ├── germline_indels.tsv         indels: haplotype, alternative-allele and total read counts
+    ├── germline_variants.vcf.gz    SNPs and indels supported by at least one read (VCF)
+    ├── rna_editing_sites.tsv       editing sites: strand, editing level, edited and unedited read counts, cell population
+    ├── somatic_mutations.tsv       somatic mutations: clone, cell population, carrier cells, alternative-allele reads
+    ├── somatic_mutations.vcf       somatic mutations (VCF)
+    ├── somatic_carrier_cells.tsv   true carrier cells of each mutation; has_alt_reads = 1 for observed carriers
+    ├── clone_tree.tsv              clonal phylogenies (one per cell population)
+    ├── cell_clones.tsv             clone assignment of each cell
+    ├── cell_allele_counts.tsv.gz   single-cell ground truth: alternative-allele and total read counts per site and cell
+    ├── allelic_ratios.tsv          allelic expression ratio of each gene and intergene
+    ├── read_haplotypes.tsv.gz      allelic origin (haplotype) of each read
+    └── sequencing_error_rates.txt  position-specific substitution profile used for the simulation
 ```
 
-Read counts in the truth tables refer to the final reads, including sequencing errors. An
-event can be detected only if the reads show it, so restrict the truth to sites with read
+Read counts in the ground-truth annotations refer to the final synthetic reads, after the
+introduction of sequencing errors. Because an event can be detected only if it is
+represented in the reads, benchmarking ground truth should be restricted to sites with read
 support, for example `alt_reads > 0` or `edited_reads > 0`.
 
-`cell_allele_counts.tsv.gz` gives the single-cell ground truth: for every SNP, indel, RNA
-editing site and somatic mutation, and every cell with at least one covering read, the
-number of reads carrying the alternative (or edited) base, the number of covering reads and
-their ratio (the allelic ratio, or the editing level in that cell).
+`cell_allele_counts.tsv.gz` provides the single-cell ground truth: for each SNP, indel, RNA
+editing site and somatic mutation, and for each cell with at least one covering read, the
+number of reads carrying the alternative (or edited) allele, the total number of covering
+reads and their ratio (the allelic ratio, or the cell-level editing level).
 
-**Aligning the reads.** Align the reads as 10x data with STARsolo (`index/` is a STAR index
-of your reference genome). The simulated cell barcodes are random sequences, so give STARsolo
-the list of simulated barcodes as its whitelist:
+**Alignment.** Synthetic reads can be aligned as 10x Genomics data, for example with
+STARsolo (`index/` denotes a STAR index of the reference genome). Because synthetic cell
+barcodes are generated at random, the list of synthetic barcodes is supplied as the barcode
+whitelist:
 
 ```bash
 tail -n +2 example_output/cells.tsv | cut -f1 > sim_barcodes.txt
@@ -318,15 +399,16 @@ STAR --runThreadN 4 --genomeDir index/ \
      --outSAMattributes NH HI nM AS CR UR CB UB --outSAMtype BAM SortedByCoordinate
 ```
 
-**Scoring a caller.** For SNPs and indels, compare your calls (a bgzip-compressed, indexed
-VCF file) with the truth:
+**Evaluation.** Germline SNP and indel calls (a bgzip-compressed, indexed VCF file) can be
+compared with the ground truth by exact matching of position and alleles:
 
 ```bash
 bcftools isec -c none -p isec my_calls.vcf.gz example_output/truth/germline_variants.vcf.gz
 # isec/0000.vcf: false positives;  isec/0001.vcf: missed variants;  isec/0002.vcf: true positives
 ```
 
-For RNA editing sites (or somatic mutations, using `somatic_mutations.tsv`), in Python:
+RNA editing calls (or somatic mutation calls, using `somatic_mutations.tsv`) can be
+evaluated as follows:
 
 ```python
 import pandas as pd
@@ -338,22 +420,24 @@ tp = len(t & c)
 print("precision %.3f  recall %.3f" % (tp / len(c), tp / len(t)))
 ```
 
-For single-cell somatic calls, compare your (mutation, cell) pairs with
-`somatic_carrier_cells.tsv`. Cell populations are listed in `cells.tsv` and the clone
-structure in `clone_tree.tsv` and `cell_clones.tsv`. For phasing tools, the true haplotype of
-each SNP and indel is given in the `haplotype` column (`0`, `1` or `both`).
+For cell-level evaluation of somatic mutation calls, the (mutation, cell) pairs reported by a
+caller can be compared with `somatic_carrier_cells.tsv`; cell populations are listed in
+`cells.tsv`, and the clonal structure in `clone_tree.tsv` and `cell_clones.tsv`. Ground-truth
+haplotypes for the evaluation of phasing are given in the `haplotype` column of the germline
+tables (`0`, `1` or `both`).
 
 ---
 
 ## Troubleshooting
 
-- **"cannot find ..."**: activate the environment (`conda activate scvarsim`) and run
-  `scvarsim check`.
-- **"WARNING: ... quota(s) could not be filled"**: expected when fewer somatic sites are
-  available than the 200 coding and 200 noncoding mutations that scVarSim places per
-  chromosome; all available sites are used.
-- **Intermediate files**: they are deleted when the run finishes. Add `--keep-work` to keep
-  them in `example_output/work/` (about 100 GB for a full chromosome).
-- **Several chromosomes**: run steps 1 and 2 once per chromosome, for example as separate
-  cluster jobs. A large chromosome needs 16 cores, up to about 300 GB of memory and 4-10 hours.
+- **"cannot find …"**: the conda environment is not active; run `conda activate scvarsim`
+  and `scvarsim check`.
+- **"WARNING: … quota(s) could not be filled"**: reported when fewer somatic candidate sites
+  are expressed than the 200 coding and 200 non-coding mutations simulated per chromosome; all
+  available sites are used.
+- **Intermediate files** are deleted on completion; `--keep-work` retains them in
+  `example_output/work/` (approximately 100 GB per chromosome).
+- **Computational resources.** Stages 1 and 2 are run once per chromosome, for example as
+  separate cluster jobs. The GM12878 simulations of chromosomes 1, 2, 3 and 19 required 16
+  CPU cores, 260–300 GB of memory and 4–10 h per chromosome.
 - **Citation**: see README.md.
