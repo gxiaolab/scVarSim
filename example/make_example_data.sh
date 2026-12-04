@@ -1,6 +1,6 @@
 #!/bin/bash
 # How scvarsim_example.tar.gz and scvarsim_resources.tar.gz were made (for the record; users
-# simply download them, see TUTORIAL.md). Run inside the scvarsim conda environment.
+# simply download them, see README.md). Run inside the scvarsim conda environment.
 #
 # Inputs (not distributed here):
 #   STARSOLO_BAM   STARsolo 2.7.10b alignment of GM12878 10x 3' v2 (SRA SRR8551677) to

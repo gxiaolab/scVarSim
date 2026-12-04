@@ -31,7 +31,7 @@ expression/ gene_counts.tsv.gz, intergene_counts.tsv.gz
                                     simulated UMI counts (feature x cell)
 
 Haplotype: 0 or 1 = on that copy only, both = homozygous.
-See TUTORIAL.md ("Step 3") for how to use these files.
+The files are described in tutorials/simulation.md (Stage 3) of scVarSim.
 """
 
 

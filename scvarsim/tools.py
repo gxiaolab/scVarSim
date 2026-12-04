@@ -74,7 +74,7 @@ def check():
             note = "  (scReadSim needs Seurat 4.4.0)" if name == "Seurat" and bad else ""
             print("  %-10s %s%s" % (name, ver, note))
     if not ok:
-        print("\nSomething is missing. See the Install section of TUTORIAL.md.")
+        print("\nSomething is missing. See the Installation section of README.md.")
     else:
         print("\nAll good.")
     return ok
