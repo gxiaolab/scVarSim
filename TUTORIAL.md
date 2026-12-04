@@ -89,7 +89,7 @@ What it does:
    | if the call is in ... | it becomes ... | details |
    |---|---|---|
    | dbSNP | germline SNP or indel | homozygous calls go on both haplotypes; heterozygous calls go on a **random** haplotype |
-   | DARNED | RNA editing site | edited in **every cell**; editing level = edited reads ÷ all reads at the site in your BAM, counting reads from the site's RNA strand (needs ≥ 3 such reads) |
+   | DARNED | RNA editing site | edited in **every cell**; editing level = edited reads ÷ all reads at the site in your BAM (both strands); the site needs ≥ 3 reads from its own RNA strand, the only reads that get edited |
    | COSMIC | somatic mutation site | coding or noncoding, by COSMIC file |
 
 At the end it prints a summary:
@@ -172,8 +172,8 @@ chr19   45636729  -        0.10
 `strand` is the strand of the edited RNA; the site is then A-to-I editing (`A>G` on `+`,
 `T>C` on `-`, in genome coordinates). For another kind of editing add `ref` and `alt` columns
 (genome strand), e.g. `C`, `T` and strand `+` for C-to-U. `level` (optional, 0.01–0.99) is
-the fraction of reads that are edited; if empty, scVarSim measures it in your BAM (reads on
-the site's strand).
+the fraction of reads that are edited; if empty, scVarSim measures it in your BAM (edited
+reads ÷ all reads at the site).
 
 **`--somatic`** (`my_somatic.tsv`): a table or a VCF.
 
@@ -223,8 +223,8 @@ scVarSim learns from your BAM and simulates a new dataset with the same number o
 - **haplotypes**: every gene gets an allele-specific expression ratio, and every mRNA
   molecule (cell + UMI) comes from one haplotype; reads carry the SNPs and indels of their
   haplotype;
-- **RNA editing**: each read covering an editing site is edited with probability = the site's
-  level;
+- **RNA editing**: each read from the site's RNA strand is edited with probability = the
+  site's level (10x reads keep the RNA strand; reads from the other strand are never edited);
 - **somatic mutations**: each cell population gets its own clone tree; mutations are placed on
   the branches (more on longer branches) and carried by every cell below that branch;
 - **sequencing errors**: added at the per-position error rates measured in your BAM

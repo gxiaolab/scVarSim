@@ -31,7 +31,7 @@ MIN_MAPQ = 20             # bcftools mpileup -q
 MIN_BASEQ = 20            # bcftools mpileup -Q
 MAX_DEPTH = 100000        # bcftools mpileup -d (pooled single-cell data is deep)
 MIN_QUAL = 20             # keep calls with QUAL >= 20
-MIN_EDIT_DEPTH = 3        # editing sites need >= 3 reads on their strand (as in the 20261110 list)
+MIN_EDIT_DEPTH = 3        # DARNED sites need >= 3 reads on their own strand (as in the 20261110 list)
 BARCODE_SUFFIX = re.compile(r"-\d+$")     # Cell Ranger's "-1" GEM-well suffix
 COMPLEMENT = str.maketrans("ACGTacgtNn", "TGCAtgcaNn")
 
@@ -407,29 +407,32 @@ def user_editing(path, chrom, bam):
         measure_levels(bam, chrom, need_level)
     kept = [s for s in out if s["level"] is not None]
     if len(kept) < len(out):
-        log("     %d editing site(s) have no reads on their strand and were skipped" % (len(out) - len(kept)))
+        log("     %d editing site(s) have no reads and were skipped" % (len(out) - len(kept)))
     return kept
 
 
 def measure_levels(bam, chrom, sites):
-    """Editing level of each site, counted on the site's own strand.
+    """Editing level and strand coverage of each site (same definitions as the 20261110 inputs).
 
-    10x 3' reads keep the strand of the RNA, and the simulator edits only reads on the site's
-    strand, so level = ALT reads / (REF + ALT reads) among reads aligned to that strand
-    (MAPQ >= 20, base quality >= 20). Sets s["depth"] and s["level"] (None if no reads).
+    level  = reads with ALT / all reads at the site, both strands (ALT / (REF + all ALT bases))
+    depth  = reads on the site's own strand (10x 3' reads keep the RNA strand; only these
+             reads can be edited by the simulator)
+    Reads: MAPQ >= 20, base quality >= 20. Sets s["level"] (None if no reads) and s["depth"].
     """
+    def counts(bf, s, strand_filter):
+        rev = s["strand"] == "-"
+        keep = lambda r: ((not strand_filter or r.is_reverse == rev)
+                          and r.mapping_quality >= MIN_MAPQ and not r.is_secondary
+                          and not r.is_supplementary and not r.is_duplicate)
+        cov = bf.count_coverage(chrom, s["pos"] - 1, s["pos"], quality_threshold=MIN_BASEQ,
+                                read_callback=keep)
+        return {b: int(cov[i][0]) for i, b in enumerate("ACGT")}
     with pysam.AlignmentFile(bam, "rb") as bf:
         for s in sites:
-            rev = s["strand"] == "-"
-            keep = lambda r, rev=rev: (r.is_reverse == rev and r.mapping_quality >= MIN_MAPQ
-                                       and not r.is_secondary and not r.is_supplementary
-                                       and not r.is_duplicate)
-            cov = bf.count_coverage(chrom, s["pos"] - 1, s["pos"], quality_threshold=MIN_BASEQ,
-                                    read_callback=keep)
-            n = {b: int(cov[i][0]) for i, b in enumerate("ACGT")}
-            tot = n.get(s["ref"], 0) + n.get(s["alt"], 0)
-            s["depth"] = tot
-            s["level"] = n.get(s["alt"], 0) / tot if tot else None
+            n_all = counts(bf, s, strand_filter=False)
+            tot = sum(n_all.values())
+            s["level"] = n_all.get(s["alt"], 0) / tot if tot else None
+            s["depth"] = sum(counts(bf, s, strand_filter=True).values())
 
 
 def cds_intervals(annotation, chrom):
