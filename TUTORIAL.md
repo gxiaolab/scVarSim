@@ -77,18 +77,18 @@ COSMIC v104 was used for the scVarSim 20261110 datasets; later releases are supp
 
 ```bash
 scvarsim prepare \
-  --bam              scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes         scvarsim_example/barcodes.tsv.gz \
-  --ref              scvarsim_example/chr19.fa \
-  --annotation       scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom            chr19 \
-  --allelic-ratios   scvarsim_resources/allelic_ratio_all_pooled.rds \
-  --dbsnp            scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
-  --darned           scvarsim_resources/DARNED_hg38.txt.gz \
-  --cosmic-coding    cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
-  --cosmic-noncoding cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
-  --out              example_inputs \
-  --threads          4
+  --bam                       scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes                  scvarsim_example/barcodes.tsv.gz \
+  --ref                       scvarsim_example/chr19.fa \
+  --annotation                scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom                     chr19 \
+  --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
+  --genetic-variants-database scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --rna-editing-database      scvarsim_resources/DARNED_hg38.txt.gz \
+  --cosmic-coding             cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
+  --cosmic-noncoding          cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
+  --out                       example_inputs \
+  --threads                   4
 ```
 
 `scvarsim prepare` processes the input BAM file in three steps.
@@ -101,17 +101,18 @@ scvarsim prepare \
 2. **Candidate detection.** Reads are aggregated across all cells. Candidate germline
    variants and somatic mutations are called with `bcftools mpileup` and `bcftools call -mv`
    (minimum mapping and base quality 20; variant quality ≥ 20). Candidate RNA editing sites
-   are identified at DARNED positions with `samtools mpileup` (minimum mapping and base
-   quality 20) and retained if supported by at least three reads carrying the reference
-   allele and three reads carrying the edited allele.
+   are identified at the positions listed in the RNA editing database with `samtools mpileup`
+   (minimum mapping and base quality 20) and retained if supported by at least three reads
+   carrying the reference allele and three reads carrying the edited allele.
 3. **Assignment to event classes.** Candidates are matched to the reference databases by
-   genomic position and reference and alternative alleles:
+   genomic position and reference and alternative alleles (dbSNP, DARNED and COSMIC in the
+   example):
 
    | event class | candidates | inclusion criterion | model |
    |---|---|---|---|
-   | germline SNP or indel | variant calls | listed in dbSNP | variants with an allele frequency (AF; alternative-allele reads divided by total reads, aggregated across cells) > 0.9 are modeled as homozygous and assigned to both haplotypes; all other variants are modeled as heterozygous and assigned to one randomly selected haplotype |
-   | RNA editing site | DARNED positions with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited | modeled as ubiquitous (edited in all cell populations); the site-specific editing level is estimated as the number of edited reads divided by the total number of reads at the site |
-   | somatic mutation | variant calls | listed in COSMIC | single-nucleotide variants, classified as coding or non-coding according to the COSMIC catalog |
+   | germline SNP or indel | variant calls | listed in the genetic-variant database (`--genetic-variants-database`) | variants with an allele frequency (AF; alternative-allele reads divided by total reads, aggregated across cells) > 0.9 are modeled as homozygous and assigned to both haplotypes; all other variants are modeled as heterozygous and assigned to one randomly selected haplotype |
+   | RNA editing site | positions of the RNA editing database (`--rna-editing-database`) with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited | modeled as ubiquitous (edited in all cell populations); the site-specific editing level is estimated as the number of edited reads divided by the total number of reads at the site |
+   | somatic mutation | variant calls | listed in COSMIC (`--cosmic-coding`, `--cosmic-noncoding`) | single-nucleotide variants, classified as coding or non-coding according to the COSMIC catalog |
 
    The event classes are mutually exclusive and are assigned hierarchically, as in the
    scVarSim 20261110 datasets: positions of germline variants are excluded from the RNA
@@ -122,10 +123,10 @@ On completion, `scvarsim prepare` reports the number of events in each class:
 
 ```
   variant list                        sites   source
-  germline SNPs                         187   bcftools calls in dbSNP (...)
-  germline indels                         4   bcftools calls in dbSNP (...)
-  RNA editing sites                     127   DARNED sites with >= 3 reference and >= 3 edited reads (...)
-  somatic candidates (coding)             2   bcftools calls in COSMIC (...)
+  germline SNPs                         187   variant calls in the genetic-variant database (...)
+  germline indels                         4   variant calls in the genetic-variant database (...)
+  RNA editing sites                     127   database sites with >= 3 reference and >= 3 edited reads (...)
+  somatic candidates (coding)             2   variant calls in COSMIC (...)
   somatic candidates (noncoding)          1
 ```
 
@@ -144,7 +145,7 @@ genome and annotation used for alignment:
 | `--ref` | `refdata-*/fasta/genome.fa` | FASTA file used to build the index |
 | `--annotation` | `refdata-*/genes/genes.gtf(.gz)` | GTF or GFF3 file used to build the index |
 
-dbSNP build 151 common variants are available from NCBI
+For `--genetic-variants-database`, dbSNP build 151 common variants are available from NCBI
 (`https://ftp.ncbi.nih.gov/snp/organisms/human_9606_b151_GRCh38p7/VCF/00-common_all.vcf.gz`
 and the corresponding `.tbi` index). Chromosome names must follow the `chr1`, `chr2`, …
 convention used by GENCODE, UCSC and 10x Genomics references. Stages 1 and 2 are run
@@ -156,14 +157,14 @@ user-specified file in the same format:
 | option | content | format |
 |---|---|---|
 | `--allelic-ratios` | empirical distribution of allelic expression ratios; one ratio is sampled per gene or intergene | R data file (`.rds`) containing a numeric vector, or a text file with one ratio (0–1) per line |
-| `--dbsnp` | known germline variants | bgzip-compressed, tabix-indexed VCF file |
-| `--darned` | known RNA editing sites | table with the columns `chrom`, `coordinate`, `strand`, `inchr` and `inrna` (DARNED format: bases on the transcribed strand, `I` for inosine) |
+| `--genetic-variants-database` | known germline variants (dbSNP in the example) | bgzip-compressed, tabix-indexed VCF file |
+| `--rna-editing-database` | known RNA editing sites (DARNED in the example) | table with the columns `chrom`, `coordinate`, `strand`, `inchr` and `inrna` (DARNED format: bases on the transcribed strand, `I` for inosine) |
 | `--cosmic-coding`, `--cosmic-noncoding` | known somatic mutations (coding and non-coding pools) | VCF files (COSMIC normalized VCF format) |
 
-`--allelic-ratios` is always required; `--dbsnp`, `--darned` and the COSMIC files are required
-only for the event classes that are inferred from the input BAM file. Editing sites from other
-databases, such as REDIportal, can be supplied with `--darned` after conversion to these
-columns.
+`--allelic-ratios` is always required; the genetic-variant, RNA editing and somatic mutation
+databases are required only for the event classes that are inferred from the input BAM file.
+Other databases, such as REDIportal for RNA editing, can be used after conversion to these
+formats.
 
 ### User-specified ground-truth events (optional)
 
@@ -173,18 +174,18 @@ example directory. When all four classes are specified, no external database is 
 
 ```bash
 scvarsim prepare \
-  --bam              scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes         scvarsim_example/barcodes.tsv.gz \
-  --ref              scvarsim_example/chr19.fa \
-  --annotation       scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom            chr19 \
-  --allelic-ratios   scvarsim_resources/allelic_ratio_all_pooled.rds \
-  --snps             scvarsim_example/my_snps.tsv \
-  --indels           scvarsim_example/my_indels.vcf \
-  --editing          scvarsim_example/my_editing.tsv \
-  --somatic          scvarsim_example/my_somatic.tsv \
-  --out              my_inputs \
-  --threads          4
+  --bam                       scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes                  scvarsim_example/barcodes.tsv.gz \
+  --ref                       scvarsim_example/chr19.fa \
+  --annotation                scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom                     chr19 \
+  --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
+  --snps                      scvarsim_example/my_snps.tsv \
+  --indels                    scvarsim_example/my_indels.vcf \
+  --editing                   scvarsim_example/my_editing.tsv \
+  --somatic                   scvarsim_example/my_somatic.tsv \
+  --out                       my_inputs \
+  --threads                   4
 ```
 
 Tables are tab-delimited text files with a header line and may be gzip-compressed. Positions
@@ -283,18 +284,18 @@ sites without a population are modeled as ubiquitous. For example:
 
 ```bash
 scvarsim prepare \
-  --bam              scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes         scvarsim_example/barcodes.tsv.gz \
-  --ref              scvarsim_example/chr19.fa \
-  --annotation       scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom            chr19 \
-  --allelic-ratios   scvarsim_resources/allelic_ratio_all_pooled.rds \
-  --dbsnp            scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
-  --cell-labels      scvarsim_example/my_cell_labels.tsv \
-  --editing          scvarsim_example/my_editing_by_population.tsv \
+  --bam                       scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes                  scvarsim_example/barcodes.tsv.gz \
+  --ref                       scvarsim_example/chr19.fa \
+  --annotation                scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom                     chr19 \
+  --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
+  --genetic-variants-database scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --cell-labels               scvarsim_example/my_cell_labels.tsv \
+  --editing                   scvarsim_example/my_editing_by_population.tsv \
   --no-somatic \
-  --out              labels_inputs \
-  --threads          4
+  --out                       labels_inputs \
+  --threads                   4
 ```
 
 ---

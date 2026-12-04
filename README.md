@@ -21,7 +21,8 @@ chromosome 19), the simulation of user data and the use of the ground-truth anno
 ```bash
 scvarsim prepare  --bam my.bam --barcodes barcodes.tsv.gz --ref genome.fa --annotation genes.gtf \
                   --chrom chr19 --allelic-ratios allelic_ratio_all_pooled.rds \
-                  --dbsnp dbsnp.vcf.gz --darned DARNED_hg38.txt.gz \
+                  --genetic-variants-database dbsnp.vcf.gz \
+                  --rna-editing-database DARNED_hg38.txt.gz \
                   --cosmic-coding ... --cosmic-noncoding ... --out inputs_chr19
 scvarsim simulate --inputs inputs_chr19 --out sim_chr19 --threads 16
 ```
@@ -29,10 +30,11 @@ scvarsim simulate --inputs inputs_chr19 --out sim_chr19 --threads 16
 ## Method
 
 `scvarsim prepare` filters the input reads and infers the ground-truth events. Germline and
-somatic candidates are called with bcftools and matched to dbSNP (germline SNPs and indels;
-homozygous if the allele frequency exceeds 0.9, otherwise assigned to a random haplotype) or
-to COSMIC (somatic mutations). RNA editing sites are DARNED positions supported by at least
-three reference-allele and three edited-allele reads (samtools mpileup), with editing levels
+somatic candidates are called with bcftools and matched to a genetic-variant database such as
+dbSNP (germline SNPs and indels; homozygous if the allele frequency exceeds 0.9, otherwise
+assigned to a random haplotype) or to COSMIC (somatic mutations). RNA editing sites are
+positions of an RNA editing database such as DARNED that are supported by at least three
+reference-allele and three edited-allele reads (samtools mpileup), with editing levels
 estimated from the input reads. Each event class, as well as the cell-population labels and
 the sequencing-error profile, can alternatively be specified by the user.
 

@@ -6,8 +6,8 @@
    span an intron longer than 10 kb.
 2. Call variants on the cleaned BAM (all cells pooled) with bcftools.
 3. Label each call, in priority order:
-       in dbSNP        -> germline SNP / indel, put on a random haplotype
-       else in DARNED  -> RNA editing site, level = edited reads / covering reads
+       in the genetic-variant database (e.g. dbSNP) -> germline SNP / indel
+       else in the RNA editing database (e.g. DARNED)  -> RNA editing site
        else in COSMIC  -> somatic mutation candidate (coding or noncoding)
    Any of the four lists (SNPs, indels, RNA editing, somatic) can be replaced by your own file.
 """
@@ -31,7 +31,7 @@ MIN_MAPQ = 20             # bcftools mpileup -q
 MIN_BASEQ = 20            # bcftools mpileup -Q
 MAX_DEPTH = 100000        # bcftools mpileup -d (pooled single-cell data is deep)
 MIN_QUAL = 20             # keep calls with QUAL >= 20
-MIN_EDIT_DEPTH = 3        # DARNED sites need >= 3 reads on their own strand (as in the 20261110 list)
+MIN_EDIT_DEPTH = 3        # editing sites need >= 3 reads on their own strand (as in the 20261110 list)
 MIN_EDIT_REF = 3          # ... and >= 3 reads with the reference base
 MIN_EDIT_ALT = 3          # ... and >= 3 reads with the edited base (manuscript rule)
 PILEUP_MAX_DEPTH = 1000000
@@ -376,10 +376,10 @@ def pileup_counts(bases):
     return fwd, rev
 
 
-def darned_mismatch_sites(bam, ref, chrom, dar, outdir):
+def editing_database_sites(bam, ref, chrom, dar, outdir):
     """RNA editing sites as described in the manuscript.
 
-    At every DARNED position, samtools mpileup (base and mapping quality >= 20) counts the
+    At every position of the RNA editing database, samtools mpileup (base and mapping quality >= 20) counts the
     reads showing the reference base and each other base, both strands pooled. A site is
     kept if >= 3 reads show the reference base, >= 3 show the edited base and >= 3 reads come
     from the site's own RNA strand. level = edited reads / (reference reads + all
@@ -388,7 +388,7 @@ def darned_mismatch_sites(bam, ref, chrom, dar, outdir):
     by_pos = {}
     for (pos, r, a), strand in dar.items():
         by_pos.setdefault(pos, []).append((r, a, strand))
-    bed = os.path.join(outdir, "darned_positions.bed")
+    bed = os.path.join(outdir, "editing_database_positions.bed")
     with open(bed, "w") as fh:
         for pos in sorted(by_pos):
             fh.write("%s\t%d\t%d\n" % (chrom, pos - 1, pos))
@@ -422,7 +422,7 @@ def darned_mismatch_sites(bam, ref, chrom, dar, outdir):
     if proc.wait() != 0:
         raise RuntimeError("samtools mpileup failed: %s" % cmd)
     os.remove(bed)
-    log("     %d DARNED positions covered by reads; %d pass >= %d reference, >= %d edited "
+    log("     %d database positions covered by reads; %d pass >= %d reference, >= %d edited "
         "and >= %d same-strand reads" % (n_checked, len(out), MIN_EDIT_REF, MIN_EDIT_ALT,
                                          MIN_EDIT_DEPTH))
     return out
@@ -447,8 +447,8 @@ def db_keys(path, chrom, positions, snv_only=False):
     return keys
 
 
-def darned_sites(path, chrom):
-    """DARNED sites on chrom as {(pos, genomic_ref, genomic_alt): strand}.
+def rna_editing_database_sites(path, chrom):
+    """Sites of an RNA editing database (DARNED format) on chrom as {(pos, ref, alt): strand}.
 
     DARNED gives the bases on the transcript strand (inchr = DNA, inrna = RNA, I = inosine);
     on '-' strand sites the genomic bases are their complements.
@@ -458,7 +458,8 @@ def darned_sites(path, chrom):
     df.columns = [c.strip().lower() for c in df.columns]
     need = {"chrom", "coordinate", "strand", "inchr", "inrna"}
     if not need.issubset(df.columns):
-        raise InputError("DARNED file %s needs the columns %s" % (path, sorted(need)))
+        raise InputError("RNA editing database %s needs the columns %s (DARNED format)"
+                         % (path, ", ".join(sorted(need))))
     df = df[df["chrom"].isin(chrom_aliases(chrom))]
     out = {}
     for pos, strand, dna, rna in zip(df["coordinate"], df["strand"], df["inchr"], df["inrna"]):
@@ -748,7 +749,8 @@ def check_allelic_ratios(path, outdir):
 
 
 def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=None,
-            dbsnp=None, darned=None, cosmic_coding=None, cosmic_noncoding=None,
+            genetic_variants_database=None, rna_editing_database=None,
+            cosmic_coding=None, cosmic_noncoding=None,
             snps=None, indels=None, editing=None, somatic=None, no_somatic=False,
             cell_labels=None, sample_name=None, threads=4, seed=2026):
     if not chrom.lower().startswith("chr"):
@@ -771,11 +773,11 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
     # what has to come from the variant calls?
     need_snps, need_indels, need_edit = snps is None, indels is None, editing is None
     need_som = somatic is None and not no_somatic
-    if (need_snps or need_indels) and not dbsnp:
-        raise InputError("give --dbsnp to find germline SNPs/indels in your BAM, or give your "
+    if (need_snps or need_indels) and not genetic_variants_database:
+        raise InputError("give --genetic-variants-database to infer germline SNPs/indels from the BAM, or give your "
                          "own lists with --snps and --indels")
-    if need_edit and not darned:
-        raise InputError("give --darned (an RNA editing database) to find RNA editing sites, or your own "
+    if need_edit and not rna_editing_database:
+        raise InputError("give --rna-editing-database to infer RNA editing sites from the BAM, or your own "
                          "list with --editing")
     if need_som and not (cosmic_coding or cosmic_noncoding):
         raise InputError("give the COSMIC files (--cosmic-coding / --cosmic-noncoding) to find "
@@ -821,7 +823,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
     src = {}
 
     # ---- germline SNPs / indels (priority 1) ------------------------------------------
-    db = db_keys(dbsnp, chrom, positions) if (need_snps or need_indels) else set()
+    db = db_keys(genetic_variants_database, chrom, positions) if (need_snps or need_indels) else set()
     snp_sites, indel_sites = [], []
     for c in calls:
         if (c["pos"], c["ref"], c["alt"]) not in db:
@@ -837,12 +839,12 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
         elif len(c["ref"]) != len(c["alt"]):
             indel_sites.append(site)
     if need_snps:
-        src["snps"] = "bcftools calls in dbSNP (%s)" % os.path.basename(dbsnp)
+        src["snps"] = "variant calls in the genetic-variant database (%s)" % os.path.basename(genetic_variants_database)
     else:
         snp_sites = user_germline(snps, chrom, "snv", rng)
         src["snps"] = "your file %s" % snps
     if need_indels:
-        src["indels"] = "bcftools calls in dbSNP (%s)" % os.path.basename(dbsnp)
+        src["indels"] = "variant calls in the genetic-variant database (%s)" % os.path.basename(genetic_variants_database)
     else:
         indel_sites = user_germline(indels, chrom, "indel", rng)
         src["indels"] = "your file %s" % indels
@@ -854,12 +856,12 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
 
     # ---- RNA editing (priority 2) ------------------------------------------------------
     if need_edit:
-        log("     counting reference and edited reads at DARNED sites (samtools mpileup)")
-        dar = darned_sites(darned, chrom)
-        edit_sites = [s for s in darned_mismatch_sites(in_bam, ref, chrom, dar, outdir)
+        log("     counting reference and edited reads at the RNA editing database sites (samtools mpileup)")
+        dar = rna_editing_database_sites(rna_editing_database, chrom)
+        edit_sites = [s for s in editing_database_sites(in_bam, ref, chrom, dar, outdir)
                       if (s["pos"], s["ref"], s["alt"]) not in called_germline
                       and s["pos"] not in germline_pos]
-        src["editing"] = "DARNED sites with >= 3 reference and >= 3 edited reads (%s)" % os.path.basename(darned)
+        src["editing"] = "database sites with >= 3 reference and >= 3 edited reads (%s)" % os.path.basename(rna_editing_database)
     else:
         edit_sites = [s for s in user_editing(editing, chrom, in_bam) if s["pos"] not in germline_pos]
         src["editing"] = "your file %s" % editing
@@ -888,7 +890,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
                 keys = db_keys(path, chrom, free_pos, snv_only=True)
                 som[cls] = [{"pos": c["pos"], "ref": c["ref"], "alt": c["alt"]} for c in free
                             if (c["pos"], c["ref"], c["alt"]) in keys]
-        src["somatic"] = "bcftools calls in COSMIC (%s)" % ", ".join(
+        src["somatic"] = "variant calls in COSMIC (%s)" % ", ".join(
             os.path.basename(p) for p in (cosmic_coding, cosmic_noncoding) if p)
     else:
         for s in user_somatic(somatic, chrom, ann):

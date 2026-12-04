@@ -18,8 +18,9 @@ def cmd_prepare(a):
     from .prepare import prepare, InputError
     try:
         prepare(bam=a.bam, barcodes=a.barcodes, reference=a.ref, annotation=a.annotation,
-                chrom=a.chrom, outdir=a.out, allelic_ratios=a.allelic_ratios, dbsnp=a.dbsnp,
-                darned=a.darned, cosmic_coding=a.cosmic_coding,
+                chrom=a.chrom, outdir=a.out, allelic_ratios=a.allelic_ratios,
+                genetic_variants_database=a.genetic_variants_database,
+                rna_editing_database=a.rna_editing_database, cosmic_coding=a.cosmic_coding,
                 cosmic_noncoding=a.cosmic_noncoding, snps=a.snps, indels=a.indels,
                 editing=a.editing, somatic=a.somatic, no_somatic=a.no_somatic,
                 cell_labels=a.cell_labels, sample_name=a.sample_name, threads=a.threads,
@@ -118,9 +119,11 @@ def main(argv=None):
                    help="allelic-ratio distribution for allele-specific expression: .rds numeric "
                         "vector, or text file with one ratio (0-1) per line")
     d = pp.add_argument_group("databases (needed for the classes inferred from the BAM)")
-    d.add_argument("--dbsnp", help="dbSNP VCF (bgzip-compressed, tabix-indexed)")
-    d.add_argument("--darned", help="RNA editing database: table with columns chrom, coordinate, "
-                                    "strand, inchr, inrna (DARNED format)")
+    d.add_argument("--genetic-variants-database",
+                   help="known germline variants, e.g. dbSNP: bgzip-compressed, tabix-indexed VCF")
+    d.add_argument("--rna-editing-database",
+                   help="known RNA editing sites, e.g. DARNED: table with columns chrom, "
+                        "coordinate, strand, inchr, inrna (DARNED format)")
     d.add_argument("--cosmic-coding", help="COSMIC Cosmic_GenomeScreensMutant_Normal_*.vcf.gz")
     d.add_argument("--cosmic-noncoding", help="COSMIC Cosmic_NonCodingVariants_Normal_*.vcf.gz")
     u = pp.add_argument_group("your own lists (each replaces one class)")
