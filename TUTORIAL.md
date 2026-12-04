@@ -87,27 +87,37 @@ This command does three things.
    duplicates are removed within each cell (`umi_tools dedup`), and two kinds of reads that
    cannot be copied faithfully are discarded: reads that are both soft-clipped and spliced,
    and reads with an intron longer than 10 kb.
-2. **It calls variants** on all cells pooled together with `bcftools mpileup` and
-   `bcftools call` (mapping quality ≥ 20, base quality ≥ 20, variant quality ≥ 20).
-3. **It labels each call** using public databases. A call receives the first label that
-   applies:
+2. **It finds candidate variants**, pooling all cells. Candidate SNPs, indels and somatic
+   mutations are called with `bcftools mpileup` and `bcftools call` (mapping quality ≥ 20,
+   base quality ≥ 20, variant quality ≥ 20). Candidate RNA editing sites are the DARNED
+   positions at which `samtools mpileup` (mapping and base quality ≥ 20) finds at least 3
+   reads with the reference base and at least 3 reads with the edited base.
+3. **It assigns each candidate to one class**:
 
-   | the call is found in | it becomes | how it is simulated |
-   |---|---|---|
-   | dbSNP | a germline SNP or indel | homozygous calls are placed on both haplotypes; heterozygous calls on one haplotype chosen at random |
-   | DARNED | an RNA editing site | edited in every cell. The editing level is the number of edited reads divided by all reads at the site. Sites need at least 3 reads from their own RNA strand, because only those reads can be edited |
-   | COSMIC | a somatic mutation site | classed as coding or noncoding according to the COSMIC file |
+   | class | candidates | kept if | how it is simulated |
+   |---|---|---|---|
+   | germline SNP or indel | bcftools calls | listed in dbSNP | allele frequency (ALT reads ÷ all reads) > 0.9: on both haplotypes (homozygous); otherwise on one haplotype chosen at random |
+   | RNA editing site | DARNED positions with ≥ 3 reference and ≥ 3 edited reads | ≥ 3 reads come from the site's own RNA strand, the only reads that can be edited | edited in every cell; editing level = edited reads ÷ all reads at the site |
+   | somatic mutation site | bcftools calls | listed in COSMIC | classed as coding or noncoding according to the COSMIC file |
+
+   The classes do not overlap, and they take priority in the order of the table, as in the
+   scVarSim 20261110 datasets: a position used by a germline variant is not used for RNA
+   editing or somatic mutations, and a position used by an RNA editing site is not used for
+   somatic mutations.
 
 When it finishes, `prepare` prints a summary:
 
 ```
   variant list                        sites   source
-  germline SNPs                         187   bcftools calls in dbSNP (...), random haplotype
-  germline indels                         4   bcftools calls in dbSNP (...), random haplotype
-  RNA editing sites                      13   bcftools calls in DARNED (...), level measured in the BAM
+  germline SNPs                         187   bcftools calls in dbSNP (...)
+  germline indels                         4   bcftools calls in dbSNP (...)
+  RNA editing sites                     127   DARNED sites with >= 3 reference and >= 3 edited reads (...)
   somatic candidates (coding)             2   bcftools calls in COSMIC (...)
   somatic candidates (noncoding)          1
 ```
+
+Editing sites whose level falls outside 0.01-0.99 are reported in a note and skipped by the
+simulator, as for the 20261110 data.
 
 GM12878 is a normal cell line, so few of its variants are listed in COSMIC. To simulate more
 somatic mutations, supply your own list (see below).

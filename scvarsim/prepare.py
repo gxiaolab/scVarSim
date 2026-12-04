@@ -32,6 +32,10 @@ MIN_BASEQ = 20            # bcftools mpileup -Q
 MAX_DEPTH = 100000        # bcftools mpileup -d (pooled single-cell data is deep)
 MIN_QUAL = 20             # keep calls with QUAL >= 20
 MIN_EDIT_DEPTH = 3        # DARNED sites need >= 3 reads on their own strand (as in the 20261110 list)
+MIN_EDIT_REF = 3          # ... and >= 3 reads with the reference base
+MIN_EDIT_ALT = 3          # ... and >= 3 reads with the edited base (manuscript rule)
+PILEUP_MAX_DEPTH = 1000000
+HOM_AF = 0.9              # germline calls with allele frequency > 0.9 are homozygous
 BARCODE_SUFFIX = re.compile(r"-\d+$")     # Cell Ranger's "-1" GEM-well suffix
 COMPLEMENT = str.maketrans("ACGTacgtNn", "TGCAtgcaNn")
 
@@ -292,6 +296,93 @@ def call_variants(bam, ref, chrom, chrom_len, outdir, threads, logfile):
             uniq.append(c)
     log("     %d variant calls with QUAL >= %d" % (len(uniq), MIN_QUAL))
     return uniq
+
+
+# --------------------------------------------------------------------------------------
+# RNA editing candidates (samtools mpileup)
+# --------------------------------------------------------------------------------------
+def pileup_counts(bases):
+    """Forward- and reverse-strand base counts from a samtools mpileup base string.
+
+    Returns two dicts with keys REF, A, C, G, T. Read starts/ends, deletions, reference skips
+    (introns) and N are not counted; inserted/deleted sequences are skipped.
+    """
+    fwd = {"REF": 0, "A": 0, "C": 0, "G": 0, "T": 0}
+    rev = dict(fwd)
+    i, n = 0, len(bases)
+    while i < n:
+        c = bases[i]
+        if c == "^":                       # read start, followed by its mapping quality
+            i += 2
+            continue
+        if c in "+-":                      # indel: +<length><sequence>
+            j = i + 1
+            while j < n and bases[j].isdigit():
+                j += 1
+            i = j + int(bases[i + 1:j] or 0)
+            continue
+        if c == ".":
+            fwd["REF"] += 1
+        elif c == ",":
+            rev["REF"] += 1
+        elif c in "ACGT":
+            fwd[c] += 1
+        elif c in "acgt":
+            rev[c.upper()] += 1
+        i += 1
+    return fwd, rev
+
+
+def darned_mismatch_sites(bam, ref, chrom, dar, outdir):
+    """RNA editing sites as described in the manuscript.
+
+    At every DARNED position, samtools mpileup (base and mapping quality >= 20) counts the
+    reads showing the reference base and each other base, both strands pooled. A site is
+    kept if >= 3 reads show the reference base, >= 3 show the edited base and >= 3 reads come
+    from the site's own RNA strand. level = edited reads / (reference reads + all
+    non-reference reads), as for the 20261110 level distribution.
+    """
+    by_pos = {}
+    for (pos, r, a), strand in dar.items():
+        by_pos.setdefault(pos, []).append((r, a, strand))
+    bed = os.path.join(outdir, "darned_positions.bed")
+    with open(bed, "w") as fh:
+        for pos in sorted(by_pos):
+            fh.write("%s\t%d\t%d\n" % (chrom, pos - 1, pos))
+    cmd = ("samtools mpileup -f %s -Q %d -q %d -d %d -l %s -r %s %s 2>/dev/null"
+           % (sh_quote(ref), MIN_BASEQ, MIN_MAPQ, PILEUP_MAX_DEPTH, sh_quote(bed),
+              sh_quote(chrom), sh_quote(bam)))
+    proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", cmd], stdout=subprocess.PIPE,
+                            universal_newlines=True)
+    out, n_checked = [], 0
+    for line in proc.stdout:
+        f = line.rstrip("\n").split("\t")
+        if len(f) < 5 or f[3] == "0":
+            continue
+        pos, refb = int(f[1]), f[2].upper()
+        if pos not in by_pos:
+            continue
+        n_checked += 1
+        fwd, rev = pileup_counts(f[4])
+        n_ref = fwd["REF"] + rev["REF"]
+        n_nonref = sum(fwd[b] + rev[b] for b in "ACGT")
+        for r, a, strand in by_pos[pos]:
+            if r != refb:
+                continue
+            n_alt = fwd[a] + rev[a]
+            own = fwd if strand == "+" else rev
+            depth = own["REF"] + sum(own[b] for b in "ACGT")
+            if n_ref >= MIN_EDIT_REF and n_alt >= MIN_EDIT_ALT and depth >= MIN_EDIT_DEPTH:
+                out.append({"pos": pos, "ref": r, "alt": a, "strand": strand,
+                            "level": n_alt / float(n_ref + n_nonref), "depth": depth})
+    proc.stdout.close()
+    if proc.wait() != 0:
+        raise RuntimeError("samtools mpileup failed: %s" % cmd)
+    os.remove(bed)
+    log("     %d DARNED positions covered by reads; %d pass >= %d reference, >= %d edited "
+        "and >= %d same-strand reads" % (n_checked, len(out), MIN_EDIT_REF, MIN_EDIT_ALT,
+                                         MIN_EDIT_DEPTH))
+    return out
 
 
 # --------------------------------------------------------------------------------------
@@ -624,10 +715,10 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
     in_bam, read_len = prepare_bam(os.path.abspath(bam), chrom, outdir, threads, logfile, seed)
 
     calls = []
-    if need_snps or need_indels or need_edit or need_som:
+    if need_snps or need_indels or need_som:
         calls = call_variants(in_bam, ref, chrom, chrom_len, outdir, threads, logfile)
     else:
-        log("2/3  all four variant lists were given; skipping variant calling")
+        log("2/3  SNP, indel and somatic lists were given; skipping variant calling")
     log("3/3  labelling variants")
     positions = {c["pos"] for c in calls}
     src = {}
@@ -638,21 +729,23 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
     for c in calls:
         if (c["pos"], c["ref"], c["alt"]) not in db:
             continue
-        hap = haplotype_from_gt(c["gt"], 1, rng)
-        if hap is None:
+        n = c["ref_reads"] + c["alt_reads"]
+        if c["alt_reads"] == 0:
             continue
+        # allele frequency over all cells: > 0.9 homozygous, otherwise one random haplotype
+        hap = "homo" if c["alt_reads"] / float(n) > HOM_AF else str(rng.randint(2))
         site = {"pos": c["pos"], "ref": c["ref"], "alt": c["alt"], "hap": hap}
         if len(c["ref"]) == 1 and len(c["alt"]) == 1:
             snp_sites.append(site)
         elif len(c["ref"]) != len(c["alt"]):
             indel_sites.append(site)
     if need_snps:
-        src["snps"] = "bcftools calls in dbSNP (%s), random haplotype" % os.path.basename(dbsnp)
+        src["snps"] = "bcftools calls in dbSNP (%s)" % os.path.basename(dbsnp)
     else:
         snp_sites = user_germline(snps, chrom, "snv", rng)
         src["snps"] = "your file %s" % snps
     if need_indels:
-        src["indels"] = "bcftools calls in dbSNP (%s), random haplotype" % os.path.basename(dbsnp)
+        src["indels"] = "bcftools calls in dbSNP (%s)" % os.path.basename(dbsnp)
     else:
         indel_sites = user_germline(indels, chrom, "indel", rng)
         src["indels"] = "your file %s" % indels
@@ -664,18 +757,12 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
 
     # ---- RNA editing (priority 2) ------------------------------------------------------
     if need_edit:
+        log("     counting reference and edited reads at DARNED sites (samtools mpileup)")
         dar = darned_sites(darned, chrom)
-        cand = [{"pos": c["pos"], "ref": c["ref"], "alt": c["alt"],
-                 "strand": dar[(c["pos"], c["ref"], c["alt"])]} for c in calls
-                if (c["pos"], c["ref"], c["alt"]) in dar
-                and (c["pos"], c["ref"], c["alt"]) not in called_germline
-                and c["pos"] not in germline_pos]
-        measure_levels(in_bam, chrom, cand)
-        edit_sites = [s for s in cand if s["depth"] >= MIN_EDIT_DEPTH]
-        if len(edit_sites) < len(cand):
-            log("     %d of %d DARNED site(s) have < %d reads on the edited strand and were skipped"
-                % (len(cand) - len(edit_sites), len(cand), MIN_EDIT_DEPTH))
-        src["editing"] = "bcftools calls in DARNED (%s), level measured in the BAM" % os.path.basename(darned)
+        edit_sites = [s for s in darned_mismatch_sites(in_bam, ref, chrom, dar, outdir)
+                      if (s["pos"], s["ref"], s["alt"]) not in called_germline
+                      and s["pos"] not in germline_pos]
+        src["editing"] = "DARNED sites with >= 3 reference and >= 3 edited reads (%s)" % os.path.basename(darned)
     else:
         edit_sites = [s for s in user_editing(editing, chrom, in_bam) if s["pos"] not in germline_pos]
         src["editing"] = "your file %s" % editing
@@ -766,6 +853,9 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
     if outside:
         lines.append("  note: %d editing site(s) have a level outside 0.01-0.99; the simulator "
                      "skips them (same rule as the 20261110 data)." % outside)
+    if need_snps or need_indels:
+        lines.append("  germline calls with allele frequency > %.1f are homozygous; the others are "
+                     "placed on a random haplotype." % HOM_AF)
     lines.append("  cells: %d   read length: %d   output: %s" % (len(cells), read_len, outdir))
     with open(os.path.join(outdir, "summary.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
