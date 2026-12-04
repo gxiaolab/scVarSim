@@ -1484,6 +1484,99 @@ def introduce_somatic_mutations_phylo(outdirectory, BED_filename_combined_pre, r
 # run() is the 20261110 driver's main body. The calls, their order and every argument are
 # the same; the driver's module-level path variables became parameters.
 
+def make_editing_sites_population_specific(outdirectory, assignment_file, chunksize=2000000,
+                                           editing_sites_file="RNA_editing_sites_levels.txt",
+                                           celltype_file="synthetic_cell_barcode.txt.withSynthCluster",
+                                           editing_pos_file="read_editing_positions.csv",
+                                           out_file="celltype_specific_editing_sites.txt"):
+    """make_editing_sites_celltype_specific with user-chosen sites and cell populations.
+
+    `assignment_file` lists (Region, Position, cell_population). Reads from any other cell
+    population never show the edit at an assigned site; every other site stays ubiquitous.
+    The masking and the ground-truth table are the same as in the random version above.
+    """
+    ct_df = pd.read_csv(os.path.join(outdirectory, celltype_file), sep='\t', header=None,
+                        names=['barcode', 'celltype'], dtype=str)
+    barcode_celltype = dict(zip(ct_df['barcode'], ct_df['celltype']))
+    cells_per_celltype = ct_df['celltype'].value_counts().to_dict()
+    sites_df = pd.read_csv(os.path.join(outdirectory, editing_sites_file), sep='\t')
+    sites_df = sites_df.rename(columns={sites_df.columns[-1]: 'editing_level'})
+    sites_df['Position'] = sites_df['Position'].astype(int)
+    asg = pd.read_csv(assignment_file, sep='\t', dtype={'cell_population': str})
+    asg['Position'] = asg['Position'].astype(int)
+    known = set(zip(sites_df['Region'].astype(str), sites_df['Position']))
+    chosen = (asg[[(r, p) in known for r, p in zip(asg['Region'].astype(str), asg['Position'])]]
+              [['Region', 'Position', 'cell_population']].drop_duplicates(['Region', 'Position'])
+              .rename(columns={'cell_population': 'celltype'}).reset_index(drop=True))
+    dropped = len(asg) - len(chosen)
+    absent = sorted(set(chosen['celltype']) - set(cells_per_celltype))
+    if absent:
+        print("[cts-editing] WARNING: no simulated cell in population(s) %s; their sites are never edited"
+              % ", ".join(absent))
+    cts_map = {"%s:%d" % (r, p): c
+               for r, p, c in zip(chosen['Region'].astype(str), chosen['Position'], chosen['celltype'])}
+    print("[cts-editing] %d RNA editing site(s) made specific to the cell population given in the "
+          "editing file%s" % (len(chosen), "" if not dropped else
+                               " (%d listed site(s) are not simulated)" % dropped))
+    stats = defaultdict(lambda: [0, 0, 0, 0])
+    unknown_barcodes = set()
+    n_rows_silenced = 0
+    editpos_path = os.path.join(outdirectory, editing_pos_file)
+    tmp_path = editpos_path + ".cts.tmp"
+    with open(tmp_path, 'w') as out:
+        header_written = False
+        for chunk in pd.read_csv(editpos_path, chunksize=chunksize, dtype=str,
+                                 keep_default_na=False, na_filter=False):
+            key = chunk['Region'] + ':' + chunk['Position_genome']
+            site_ct = key.map(cts_map)
+            hit = ((chunk['category'] == 'RNA_editing') & site_ct.notna()).to_numpy()
+            if hit.any():
+                hit_idx = chunk.index[hit]
+                site_ct_h = site_ct[hit_idx]
+                read_ct = chunk.loc[hit_idx, 'read_name'].str.slice(0, 16).map(barcode_celltype)
+                unknown_barcodes.update(chunk.loc[hit_idx, 'read_name'][read_ct.isna()].str.slice(0, 16))
+                in_ct = site_ct_h.eq(read_ct).to_numpy()
+                covering = (chunk.loc[hit_idx, 'include'] == 'T').to_numpy()
+                edited = (chunk.loc[hit_idx, 'editing_level'] == '1').to_numpy()
+                agg = pd.DataFrame({'key': key[hit_idx].to_numpy(),
+                                    'covering': covering.astype(int),
+                                    'in_celltype': (covering & in_ct).astype(int),
+                                    'edited_before': edited.astype(int),
+                                    'edited_after': (edited & in_ct).astype(int)}).groupby('key').sum()
+                for k, row in agg.iterrows():
+                    s = stats[k]
+                    s[0] += int(row['covering']);      s[1] += int(row['in_celltype'])
+                    s[2] += int(row['edited_before']); s[3] += int(row['edited_after'])
+                off = ~in_ct
+                chunk.loc[hit_idx[off], 'editing_level'] = '0'
+                n_rows_silenced += int((edited & off).sum())
+            chunk.to_csv(out, index=False, header=not header_written)
+            header_written = True
+    if unknown_barcodes:
+        os.remove(tmp_path)
+        raise RuntimeError("[cts-editing] %d read barcodes absent from %s (e.g. %s)"
+                           % (len(unknown_barcodes), celltype_file, sorted(unknown_barcodes)[:3]))
+    os.replace(tmp_path, editpos_path)
+    print("[cts-editing] silenced %d edited read-site rows (reads outside the site's cell population)"
+          % n_rows_silenced)
+    meta = sites_df.groupby(['Region', 'Position']).agg(
+        Ref=('Ref', 'first'), Ed=('Ed', 'first'),
+        Strand=('Strand', lambda x: ','.join(sorted(set(x)))),
+        input_editing_level=('editing_level', 'max'),
+        n_site_entries=('Position', 'size')).reset_index()
+    gt = chosen.merge(meta, on=['Region', 'Position'], how='left')
+    keys = gt['Region'].astype(str) + ':' + gt['Position'].astype(str)
+    gt['n_cells_in_celltype'] = gt['celltype'].map(cells_per_celltype).fillna(0).astype(int)
+    gt['n_reads_covering'] = [stats[k][0] for k in keys]
+    gt['n_reads_in_celltype'] = [stats[k][1] for k in keys]
+    gt['n_reads_edited_before'] = [stats[k][2] for k in keys]
+    gt['n_reads_edited_after'] = [stats[k][3] for k in keys]
+    gt = gt[['Region', 'Position', 'Ref', 'Ed', 'Strand', 'input_editing_level', 'n_site_entries',
+             'celltype', 'n_cells_in_celltype', 'n_reads_covering', 'n_reads_in_celltype',
+             'n_reads_edited_before', 'n_reads_edited_after']]
+    gt.to_csv(os.path.join(outdirectory, out_file), sep='\t', index=False)
+
+
 def errors_from_profile(profile, outdirectory, synthetic_fastq_prename):
     """scIsoSim.scRNA_ErrorBase with a user-supplied error profile: the same substitution and
     FASTQ-sorting steps, but the profile is read from `profile` instead of being measured in
@@ -1536,12 +1629,18 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
         snp_vcf, indel_vcf, editing_table,
         somatic_coding_vcf, somatic_noncoding_vcf, allelic_ratio_rds,
         outdir, tools, sample_name="sample", replicate=1, read_len=READ_LEN_20261110,
-        n_cores=8, cts_fraction=0.0, somatic=True, error_profile=None):
+        n_cores=8, cts_fraction=0.0, somatic=True, error_profile=None,
+        cell_labels=None, editing_populations=None):
     """Simulate one chromosome (one replicate) into `outdir`.
 
     tools: dict with samtools_dir, bedtools_dir, seqtk_dir, fgbio_jar, picard_jar.
     error_profile: optional fgbio ErrorRateByReadPosition table to use instead of the profile
     measured in the input BAM (None = measure it, as for the 20261110 data).
+    cell_labels: optional file with one cell-population label per input cell (barcode order);
+    replaces the Louvain clustering (None = cluster, as for the 20261110 data).
+    editing_populations: optional table (Region, Position, Strand, cell_population) of RNA
+    editing sites to make specific to one cell population; replaces the random choice of
+    cts_fraction.
     """
     # ---- the driver's "User Input" block, now parameters ----------------------------------
     chr = chrom
@@ -1602,8 +1701,13 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
         scIsoSim.prepare_SNP_RED_list_phased(INPUT_SNP_site,INPUT_INDEL_site,INPUT_RED_site, outdirectory,min_edit = 0.01,max_edit=0.99)
 
         ######################## Synthetic Matrix Training ########################
-        GenerateSyntheticCount.scRNA_GenerateSyntheticCount(count_mat_filename=UMI_gene_count_mat_filename, directory=outdirectory, outdirectory=outdirectory ,n_cores = NCORES)
-        celllabel_file = outdirectory + "/" + UMI_gene_count_mat_filename + ".LouvainClusterResults.txt"
+        if cell_labels is None:
+            GenerateSyntheticCount.scRNA_GenerateSyntheticCount(count_mat_filename=UMI_gene_count_mat_filename, directory=outdirectory, outdirectory=outdirectory ,n_cores = NCORES)
+            celllabel_file = outdirectory + "/" + UMI_gene_count_mat_filename + ".LouvainClusterResults.txt"
+        else:
+            # user-supplied cell populations instead of Louvain clustering
+            celllabel_file = os.path.abspath(cell_labels)
+            GenerateSyntheticCount.scRNA_GenerateSyntheticCount(count_mat_filename=UMI_gene_count_mat_filename, directory=outdirectory, outdirectory=outdirectory, celllabel_file=celllabel_file, n_cores = NCORES)
         GenerateSyntheticCount.scRNA_GenerateSyntheticCount(count_mat_filename=UMI_intergene_count_mat_filename, directory=outdirectory, outdirectory=outdirectory, celllabel_file=celllabel_file, n_cores = NCORES)
 
         synthetic_countmat_gene_file = UMI_gene_count_mat_filename + ".scDesign2Simulated.txt"
@@ -1627,7 +1731,9 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
                                          per_cell=False, seed=ASE_SEED)
         scIsoSim.prepare_editing_parallel_spliced_ASE(outdirectory,BED_filename_combined_pre,RNA_editing_list = outdirectory + "/" + 'RNA_editing_sites_levels.txt',SNPs = outdirectory + "/" + 'SNPs.txt', n_jobs = NCORES,mode = "10x")
 
-        if celltype_specific_editing == True:
+        if editing_populations is not None:
+            make_editing_sites_population_specific(outdirectory, editing_populations)
+        elif celltype_specific_editing == True:
             make_editing_sites_celltype_specific(outdirectory, fraction=CTS_FRACTION, seed=CTS_SEED,
                                                  weight_by_celltype_size=CTS_WEIGHT_BY_CELLTYPE_SIZE)
 

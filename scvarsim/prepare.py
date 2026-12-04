@@ -194,6 +194,49 @@ def read_barcodes(path, out_txt):
     return cells
 
 
+POPULATION_ALIASES = ("cell_population", "population", "celltype", "cell_type", "cluster", "label")
+
+
+def clean_label(x):
+    """Cell-population label safe for R and pandas: no spaces or quotes; integers canonical."""
+    lab = re.sub(r"[^A-Za-z0-9_.+-]", "_", str(x).strip())
+    if re.fullmatch(r"\d+", lab):
+        lab = str(int(lab))
+    return lab
+
+
+def read_cell_labels(path, cells, out_txt):
+    """Cell barcode -> cell population, written as one label per cell in barcodes.txt order."""
+    with open_text(path) as fh:
+        rows = [ln.rstrip("\n") for ln in fh if ln.strip() and not ln.startswith("##")]
+    if not rows:
+        raise InputError("cell label file %s is empty" % path)
+    sep = "\t" if "\t" in rows[0] else None
+    first = [x.strip().lstrip("#").lower() for x in rows[0].split(sep)]
+    if first[0] in ("barcode", "barcodes", "cell", "cell_barcode", "cellbarcode"):
+        rows = rows[1:]
+    labels = {}
+    for ln in rows:
+        f = ln.split(sep)
+        if len(f) < 2:
+            raise InputError("cell label file %s: each line needs a barcode and a cell population "
+                             "(line: %r)" % (path, ln[:80]))
+        labels[BARCODE_SUFFIX.sub("", f[0].strip())] = clean_label(f[1])
+    missing = [c for c in cells if c not in labels]
+    if missing:
+        raise InputError("cell label file %s has no label for %d of the %d cells (e.g. %s); give "
+                         "every cell in --barcodes a cell population"
+                         % (path, len(missing), len(cells), ", ".join(missing[:3])))
+    with open(out_txt, "w") as fh:
+        fh.write("\n".join(labels[c] for c in cells) + "\n")
+    counts = Counter(labels[c] for c in cells)
+    small = sorted(k for k, n in counts.items() if n < 10)
+    if small:
+        log("     WARNING: cell population(s) with fewer than 10 cells: %s; very small populations "
+            "can make the expression model fail; consider merging them" % ", ".join(small))
+    return dict(counts)
+
+
 def prepare_bam(bam, chrom, outdir, threads, logfile, seed=2026):
     tmp = os.path.join(outdir, "tmp")
     os.makedirs(tmp, exist_ok=True)
@@ -490,6 +533,9 @@ def user_editing(path, chrom, bam):
         lvl = row["level"] if "level" in df.columns else None
         lvl = float(lvl) if lvl is not None and pd.notna(lvl) and str(lvl).strip() != "" else None
         site = {"pos": to_pos(row["pos"]), "ref": ref, "alt": alt, "strand": strand, "level": lvl}
+        pop_col = next((c for c in POPULATION_ALIASES if c in df.columns), None)
+        if pop_col is not None and pd.notna(row[pop_col]) and str(row[pop_col]).strip() != "":
+            site["population"] = clean_label(row[pop_col])
         out.append(site)
         if lvl is None:
             need_level.append(site)
@@ -671,7 +717,7 @@ def subset_annotation(annotation, chrom, outdir):
 def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
             dbsnp=None, darned=None, cosmic_coding=None, cosmic_noncoding=None,
             snps=None, indels=None, editing=None, somatic=None, no_somatic=False,
-            sample_name=None, threads=4, seed=2026):
+            cell_labels=None, sample_name=None, threads=4, seed=2026):
     if not chrom.lower().startswith("chr"):
         raise InputError("scVarSim needs chr-style chromosome names (chr1, chr2, ...), "
                          "as in GENCODE / UCSC / 10x references; got %r" % chrom)
@@ -711,7 +757,25 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
         raise InputError("%s is not a sequence in the reference FASTA" % chrom)
     chrom_len = int(chrom_len[chrom])
     cells = read_barcodes(barcodes, os.path.join(outdir, "barcodes.txt"))
+    populations = None
+    if cell_labels:
+        if not os.path.exists(cell_labels):
+            raise InputError("--cell-labels: file not found: %s" % cell_labels)
+        populations = read_cell_labels(cell_labels, cells, os.path.join(outdir, "cell_labels.txt"))
+        log("     cell populations from %s: %s" % (cell_labels, ", ".join(
+            "%s (%d cells)" % (k, populations[k]) for k in sorted(populations))))
     ann = subset_annotation(annotation, chrom, outdir)
+    if editing:                     # fail early on cell-population problems in the editing file
+        ed = read_table(editing, "RNA editing")
+        col = next((c for c in POPULATION_ALIASES if c in ed.columns), None)
+        named = sorted({clean_label(x) for x in ed[col].dropna() if str(x).strip()}) if col else []
+        if named and populations is None:
+            raise InputError("your editing file assigns sites to cell populations (%s); give the "
+                             "cell population of every cell with --cell-labels" % ", ".join(named))
+        unknown = [x for x in named if populations is not None and x not in populations]
+        if unknown:
+            raise InputError("editing file: cell population(s) %s are not in %s (known: %s)"
+                             % (", ".join(unknown), cell_labels, ", ".join(sorted(populations))))
     in_bam, read_len = prepare_bam(os.path.abspath(bam), chrom, outdir, threads, logfile, seed)
 
     calls = []
@@ -767,6 +831,15 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
         edit_sites = [s for s in user_editing(editing, chrom, in_bam) if s["pos"] not in germline_pos]
         src["editing"] = "your file %s" % editing
     edit_pos = {s["pos"] for s in edit_sites}
+    assigned = [s for s in edit_sites if s.get("population")]
+    if assigned:
+        if populations is None:
+            raise InputError("your editing file assigns sites to cell populations; give the cell "
+                             "populations of all cells with --cell-labels")
+        unknown = sorted({s["population"] for s in assigned} - set(populations))
+        if unknown:
+            raise InputError("editing file: cell population(s) %s are not in %s (known: %s)"
+                             % (", ".join(unknown), cell_labels, ", ".join(sorted(populations))))
 
     # ---- somatic candidates (priority 3) -----------------------------------------------
     som = {"coding": [], "noncoding": []}
@@ -816,6 +889,13 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
     write_germline_vcf(snp_sites, chrom, chrom_len, files["snps"])
     write_germline_vcf(indel_sites, chrom, chrom_len, files["indels"])
     write_editing_table(edit_sites, chrom, files["editing"])
+    pop_file = None
+    assigned = [s for s in edit_sites if s.get("population")]     # after the REF check
+    if assigned:
+        pop_file = os.path.join(vdir, "rna_editing_cell_populations.tsv")
+        pd.DataFrame([{"Region": chrom, "Position": s["pos"], "Strand": s["strand"],
+                       "cell_population": s["population"]} for s in assigned]).to_csv(
+            pop_file, sep="\t", index=False)
     write_somatic_vcf(som["coding"], chrom, files["somatic_coding"])
     write_somatic_vcf(som["noncoding"], chrom, files["somatic_noncoding"])
 
@@ -836,6 +916,9 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
         "somatic_coding": rel(files["somatic_coding"], outdir),
         "somatic_noncoding": rel(files["somatic_noncoding"], outdir),
         "simulate_somatic": not no_somatic,
+        "cell_labels": "cell_labels.txt" if populations else None,
+        "cell_populations": populations,
+        "editing_cell_populations": rel(pop_file, outdir) if pop_file else None,
         "allelic_ratio_pool": os.path.abspath(pool) if pool else None,
         "sources": src, "counts": counts, "seed": seed,
     }
@@ -850,6 +933,9 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
                                    counts["somatic candidates (coding)"], src["somatic"]),
              "  %-32s %8d" % ("somatic candidates (noncoding)",
                               counts["somatic candidates (noncoding)"]), ""]
+    if assigned:
+        lines.append("  %d RNA editing site(s) are specific to one cell population (from your editing "
+                     "file); the others are edited in every cell." % len(assigned))
     if outside:
         lines.append("  note: %d editing site(s) have a level outside 0.01-0.99; the simulator "
                      "skips them (same rule as the 20261110 data)." % outside)

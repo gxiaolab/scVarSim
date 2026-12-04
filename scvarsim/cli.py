@@ -22,7 +22,8 @@ def cmd_prepare(a):
                 darned=a.darned, cosmic_coding=a.cosmic_coding,
                 cosmic_noncoding=a.cosmic_noncoding, snps=a.snps, indels=a.indels,
                 editing=a.editing, somatic=a.somatic, no_somatic=a.no_somatic,
-                sample_name=a.sample_name, threads=a.threads, seed=a.seed)
+                cell_labels=a.cell_labels, sample_name=a.sample_name, threads=a.threads,
+                seed=a.seed)
     except InputError as err:
         sys.exit("scvarsim prepare: %s" % err)
     print("\nNext: scvarsim simulate --inputs %s --out <output folder>" % a.out)
@@ -41,6 +42,11 @@ def cmd_simulate(a):
                  "--ase-pool allelic_ratio_all_pooled.rds or --resources at the prepare step."
                  % pool)
     n_som = _count_records(p("somatic_coding")) + _count_records(p("somatic_noncoding"))
+    labels = p("cell_labels") if m.get("cell_labels") else None
+    pops = p("editing_cell_populations") if m.get("editing_cell_populations") else None
+    if pops and a.cts_fraction > 0:
+        sys.exit("scvarsim simulate: your editing file already assigns sites to cell populations; "
+                 "--cts-fraction (random assignment) cannot be used together with it")
     somatic = bool(m.get("simulate_somatic", True)) and n_som > 0
     if m.get("simulate_somatic", True) and n_som == 0:
         print("[scvarsim] no somatic candidate site in the inputs: simulating without "
@@ -75,7 +81,8 @@ def cmd_simulate(a):
                   somatic_noncoding_vcf=p("somatic_noncoding"), allelic_ratio_rds=pool,
                   outdir=work, tools=tools, sample_name=m["sample_name"],
                   replicate=a.replicate, read_len=m["read_length"], n_cores=a.threads,
-                  cts_fraction=a.cts_fraction, somatic=somatic, error_profile=profile)
+                  cts_fraction=a.cts_fraction, somatic=somatic, error_profile=profile,
+                  cell_labels=labels, editing_populations=pops)
     print("[scvarsim] collecting results")
     summary = organize(work, out, m["sample_name"], threads=a.threads, keep_work=a.keep_work)
     with open(os.path.join(out, "summary.txt"), "w") as fh:
@@ -119,6 +126,8 @@ def main(argv=None):
     u.add_argument("--editing", help="RNA editing sites (TSV)")
     u.add_argument("--somatic", help="somatic mutation sites (VCF or TSV)")
     u.add_argument("--no-somatic", action="store_true", help="simulate no somatic mutations")
+    u.add_argument("--cell-labels", help="cell population of every cell: table with columns "
+                   "barcode and cell_population (replaces the automatic clustering)")
     o = pp.add_argument_group("other")
     o.add_argument("--sample-name", help="prefix for output files (default: from the BAM name)")
     o.add_argument("--threads", type=int, default=4)
