@@ -1,47 +1,35 @@
-# --- Python ---
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
-.eggs/
 build/
 dist/
-.venv/
-.pytest_cache/
-.ipynb_checkpoints/
 
-# --- scVarSim run artifacts ---
-result/
-results/
-Synthetic_data/
-log/
-logs/
-*.log
-core.*
-hs_err_pid*.log
-replay_pid*.log
+# tutorial downloads and outputs
+scvarsim_example/
+scvarsim_resources/
+cosmic/
+example_inputs/
+example_output/
+*.tar.gz
+*.tar
 
-# --- caches / backups ---
-*.npy            # e.g. allelic_ratio_all_pooled.rds.npy engine cache
-*.bak
-*.bak.*
-.DS_Store
-
-# --- large data (never commit; obtain via preprocessing/ + docs/INPUTS.md) ---
+# large data files (never commit)
+*.npy
 *.bam
 *.bai
 *.fa
 *.fasta
-*.fa.fai
 *.fai
 *.dict
 *.rds
 *.vcf
 *.vcf.gz
-*.vcf.gz.tbi
+*.tbi
 *.gff3
 *.gtf
-*.sizes
 *.fq
 *.fastq
 *.fq.gz
 *.fastq.gz
+*.log

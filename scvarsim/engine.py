@@ -22,6 +22,7 @@ import pandas as pd
 import numpy as np
 import csv
 import gffpandas.gffpandas as gffpd
+import hashlib
 import random
 from tqdm import tqdm
 import pysam
@@ -2375,12 +2376,20 @@ def process_read_parallel(chunk,isoform_df,rna_editing_df,mode = '10x'):
                             covered_length += exon_length
                         edit_position_in_read = read_len - edit_position_in_read + 1
                         if read_strand != edit['Strand']:
+                            # read2 is the reverse complement of the transcript.  For a
+                            # MINUS-strand gene the transcript is itself the reverse
+                            # complement of the + strand, so the two revcomps cancel and
+                            # read2 carries edit['Ref'] unchanged.  Complementing here
+                            # (as this branch used to, identically to the else branch)
+                            # made the `seq_list[position-1] == ref` guard in
+                            # process_mutations_parallel fail for 100% of minus-strand
+                            # sites, so read2 never applied any of those edits.
                             if read_strand == "+":
                                 output.append({
                                     'read_name': read_name,
                                     'edit_position': edit_position_in_read,
-                                    'ref': str(Seq(edit['Ref']).complement()),
-                                    'alt': str(Seq(edit['Ed']).complement()),
+                                    'ref': edit['Ref'],
+                                    'alt': edit['Ed'],
                                     'editing_level': edit['editing_level'],
                                     'strand': read_strand,
                                     'Region' : edit['Region'],
@@ -2964,7 +2973,30 @@ def mutate_fastq_sequences(read_editing_pos, input_read2, synthetic_editing,outd
         unedited_matrix_transposed.to_csv(outdirectory + "/" + prefix + 'unedited_events_by_cell_matrix.csv')
     
 
-def process_mutations_parallel(chunk, mutations):
+def _edit_draw(edit_seed, read_id, region, position):
+    """Deterministic uniform in [0,1) for one (fragment, site) pair.
+
+    An RNA editing event is a property of the MOLECULE, not of the read.  read1
+    and read2 are two views of the same cDNA fragment and share a read name, so
+    keying the draw on that name makes both mates reach the same decision.  The
+    previous code called random.random() separately for each mate, in two separate
+    blacklist_mutate_fastq_sequences_parallel() passes, so with 51-300 bp fragments
+    and 90 bp reads the overlapping mates disagreed 2p(1-p) of the time (~21% at
+    p=0.12) - producing fragments edited on one end and not the other.
+
+    md5 rather than hash(): str hashing is salted per process (PYTHONHASHSEED) and
+    these draws run inside joblib workers, so hash() would not be stable between
+    the read1 pass and the read2 pass, nor between runs.
+
+    edit_seed varies the realisation between replicate rounds while keeping any
+    single round exactly reproducible.
+    """
+    key = "%s|%s|%s|%s" % (edit_seed, read_id, region, position)
+    digest = hashlib.md5(key.encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "little") / 18446744073709551616.0
+
+
+def process_mutations_parallel(chunk, mutations, edit_seed=0):
     edited_counts = {}
     unedited_counts = {}
     cell_barcodes = set()
@@ -2985,7 +3017,7 @@ def process_mutations_parallel(chunk, mutations):
                 cell_barcodes.add(cell_barcode)
                 # Apply mutation if the reference matches
                 if seq_list[position-1] == ref and include == "T": 
-                    if random.random() <= float(editing_level):
+                    if _edit_draw(edit_seed, read_id, Region, Position_genome) <= float(editing_level):
                         seq_list[position-1] = alt
                         if cell_barcode not in edited_counts:
                             edited_counts[cell_barcode] = {}
@@ -3013,7 +3045,7 @@ def process_mutations_parallel(chunk, mutations):
         mutated_records.append(record)
     return mutated_records, edited_counts, unedited_counts, cell_barcodes, editing_events
 
-def mutate_fastq_sequences_parallel(read_editing_pos, input_read1, input_read2, output_read1, output_read2, synthetic_editing,outdirectory,ErrorInclude=False,n_jobs=32,output_per_cell_editing_matrix=True):
+def mutate_fastq_sequences_parallel(read_editing_pos, input_read1, input_read2, output_read1, output_read2, synthetic_editing,outdirectory,ErrorInclude=False,n_jobs=32,output_per_cell_editing_matrix=True,edit_seed=0):
     """
     Mutates sequences in a FASTQ file based on mutation data provided in a CSV file.
 
@@ -3056,10 +3088,15 @@ def mutate_fastq_sequences_parallel(read_editing_pos, input_read1, input_read2, 
     unsimulated_sites_df.to_csv(outdirectory + "/" + 'unsimulated_editing_sites.csv', index=False)
     # 
     records = list(SeqIO.parse(input_read2, "fastq"))
-    chunk_size = len(records) // 100
+    # max(1, ...) : with fewer than 100 reads this floor-divides to 0 and the
+    # list comprehension below raises "range() arg 3 must not be zero".
+    # Unreachable before SITE_FILTER - an unfiltered FASTQ always had millions
+    # of records - but a sparse (tissue, chromosome) now can retain <100
+    # fragments (Muscle-Abdominal_Striated/chrY: 47 sites -> 79 fragments).
+    chunk_size = max(1, len(records) // 100)
     chunks = [records[i:i + chunk_size] for i in range(0, len(records), chunk_size)]
     results = Parallel(n_jobs=n_jobs, backend='loky', batch_size=1,verbose=10)(
-        delayed(process_mutations_parallel)(chunk, mutations)
+        delayed(process_mutations_parallel)(chunk, mutations, edit_seed)
         for chunk in tqdm(chunks, desc="Embedding mutations")
     )
 
@@ -3165,7 +3202,7 @@ def mutate_fastq_sequences_parallel(read_editing_pos, input_read1, input_read2, 
         unedited_matrix.T.to_csv(f"{outdirectory}/{prefix}unedited_events_by_cell_matrix.csv")
         print(f"Per-cell editing caculation has been done")
 
-def blacklist_mutate_fastq_sequences_parallel(read_editing_pos, input_fastq, synthetic_editing,outdirectory,ErrorInclude=False,n_jobs=32,output_per_cell_editing_matrix=True):
+def blacklist_mutate_fastq_sequences_parallel(read_editing_pos, input_fastq, synthetic_editing,outdirectory,ErrorInclude=False,n_jobs=32,output_per_cell_editing_matrix=True,edit_seed=0):
     """
     Mutates sequences in a FASTQ file based on mutation data provided in a CSV file.
 
@@ -3208,10 +3245,15 @@ def blacklist_mutate_fastq_sequences_parallel(read_editing_pos, input_fastq, syn
     unsimulated_sites_df.to_csv(outdirectory + "/" + 'unsimulated_editing_sites.csv', index=False)
     # 
     records = list(SeqIO.parse(input_fastq, "fastq"))
-    chunk_size = len(records) // 100
+    # max(1, ...) : with fewer than 100 reads this floor-divides to 0 and the
+    # list comprehension below raises "range() arg 3 must not be zero".
+    # Unreachable before SITE_FILTER - an unfiltered FASTQ always had millions
+    # of records - but a sparse (tissue, chromosome) now can retain <100
+    # fragments (Muscle-Abdominal_Striated/chrY: 47 sites -> 79 fragments).
+    chunk_size = max(1, len(records) // 100)
     chunks = [records[i:i + chunk_size] for i in range(0, len(records), chunk_size)]
     results = Parallel(n_jobs=n_jobs, backend='loky', batch_size=1,verbose=10)(
-        delayed(process_mutations_parallel)(chunk, mutations)
+        delayed(process_mutations_parallel)(chunk, mutations, edit_seed)
         for chunk in tqdm(chunks, desc="Embedding mutations")
     )
 

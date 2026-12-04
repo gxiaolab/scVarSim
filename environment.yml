@@ -1,68 +1,49 @@
-# Conda environment for scVarSim (portable copy of the working `scIsoSim` env).
-# Create with:
+# Conda environment for scVarSim.
+# Versions are pinned to the environment that produced the scVarSim 20261110 data.
+#
 #   conda env create -f environment.yml
 #   conda activate scvarsim
-#   pip install -r requirements.txt        # pinned python deps + scReadSim
-#
-# The conda layer provides the CLI tools + R stack scReadSim needs; the pip layer
-# (requirements.txt) provides the python packages at reproducibility-pinned versions.
+#   Rscript -e 'remotes::install_github("JSB-UCLA/scDesign2", ref = "f32cfe0ec4cbfb48af5781502c92cec0d7ef0552", upgrade = "never")'
+#   pip install .
 name: scvarsim
 channels:
-  - bioconda
   - conda-forge
-  - defaults
+  - bioconda
 dependencies:
-  - python==3.9.19
-  # build / system libs
-  - autoconf
-  - automake
-  - bzip2
-  - curl
-  - gcc
-  - make
-  - ncurses
-  - openssl
-  - perl
-  - xz
-  - zlib
-  # bioinformatics CLI tools (must be on $PATH at runtime)
-  - samtools==1.21
-  - bedtools=2.29.1
-  - seqtk
-  - gffread
-  - bamtools
-  - gatk4
-  - picard
-  - fgbio
-  # R + rpy2 for scReadSim / scDesign2 and the allelic-ratio .rds loader
-  - rpy2
-  - r-base=4.2.3
-  - r-devtools
-  - r-shiny
-  - r-httpuv
-  - r-ragg
-  - r-miniui
-  - r-pkgdown
-  # UCSC + misc libs used across the toolchain
-  - ucsc-bigbedtobed
-  - ucsc-bigwigtobedgraph
-  - ucsc-bigwiginfo
-  - ucsc-bigwigsummary
-  - repeatmasker
-  - jellyfish
-  - libuv
-  - libpng
-  - freetype
-  - libjpeg-turbo
-  - libtiff
-  - ca-certificates
-  - pillow
-  - pyparsing
-  - cycler
-  - kiwisolver
-  - scipy
-  - cykhash
-  # python deps + scReadSim are installed via pip for exact version control
+  - python=3.9
   - pip
+  # command-line tools
+  - samtools=1.21
+  - htslib=1.21            # bgzip, tabix
+  - bcftools=1.21
+  - bedtools=2.29.1
+  - seqtk=1.4
+  - gffread=0.12.7
+  - umi_tools=1.1.6
+  - fgbio=3.0.0
+  - picard=3.4.0
+  - openjdk=17
+  # Python
+  - numpy=1.26.4
+  - pandas=2.2.0
+  - scipy=1.13.1
+  - pysam=0.22.1
+  - vcfpy=0.13.8
+  - biopython=1.85
+  - joblib
+  - tqdm
+  - rpy2=3.5.11
+  # R (expression model: scReadSim -> scDesign2)
+  - r-base=4.2.3
+  - r-seurat=4.4.0
+  - r-pscl=1.5.9
+  - r-mass
+  - r-matrix
+  - r-tidyverse
+  - r-devtools
+  - r-remotes
+  - r-biocmanager
+  - bioconductor-rsubread
   - pip:
-      - -r requirements.txt
+      - gffpandas==1.2.0
+      - scReadSim==1.4.1
