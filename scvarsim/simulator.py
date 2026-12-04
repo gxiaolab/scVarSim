@@ -1630,7 +1630,11 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
         somatic_coding_vcf, somatic_noncoding_vcf, allelic_ratio_rds,
         outdir, tools, sample_name="sample", replicate=1, read_len=READ_LEN_20261110,
         n_cores=8, cts_fraction=0.0, somatic=True, error_profile=None,
-        cell_labels=None, editing_populations=None):
+        cell_labels=None, editing_populations=None,
+        somatic_coding=N_SOMATIC_CODING, somatic_noncoding=N_SOMATIC_NONCODING,
+        somatic_min_alt_reads=PHYLO_REQUIRE_ALT_READS, clone_beta=PHYLO_BETA,
+        clone_alpha=PHYLO_DIRICHLET_ALPHA, clone_leaves_min=PHYLO_LEAVES_MIN,
+        clone_leaves_max=PHYLO_LEAVES_MAX, clone_leaves_scale=PHYLO_LEAVES_SCALE):
     """Simulate one chromosome (one replicate) into `outdir`.
 
     tools: dict with samtools_dir, bedtools_dir, seqtk_dir, fgbio_jar, picard_jar.
@@ -1641,6 +1645,8 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     editing_populations: optional table (Region, Position, Strand, cell_population) of RNA
     editing sites to make specific to one cell population; replaces the random choice of
     cts_fraction.
+    somatic_* / clone_*: parameters of the somatic clonal model; the defaults are the values
+    used for the 20261110 data.
     """
     # ---- the driver's "User Input" block, now parameters ----------------------------------
     chr = chrom
@@ -1650,6 +1656,14 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     SOMATIC_SEED = 2026 + REP_SEED_OFFSET
     ASE_SEED = 2023 + REP_SEED_OFFSET
     CTS_FRACTION = float(cts_fraction)
+    N_SOMATIC_CODING = int(somatic_coding)
+    N_SOMATIC_NONCODING = int(somatic_noncoding)
+    PHYLO_REQUIRE_ALT_READS = int(somatic_min_alt_reads)
+    PHYLO_BETA = float(clone_beta)
+    PHYLO_DIRICHLET_ALPHA = float(clone_alpha)
+    PHYLO_LEAVES_MIN = int(clone_leaves_min)
+    PHYLO_LEAVES_MAX = int(clone_leaves_max)
+    PHYLO_LEAVES_SCALE = clone_leaves_scale
     NCORES = int(n_cores)
     filename = sample_name
     samtools_directory = tools["samtools_dir"]

@@ -57,6 +57,12 @@ def cmd_simulate(a):
     from .tools import find_tools
     from . import simulator
     from .outputs import organize
+    if a.somatic_coding < 0 or a.somatic_noncoding < 0 or a.somatic_min_alt_reads < 0:
+        sys.exit("scvarsim simulate: somatic mutation numbers must be >= 0")
+    if a.clone_beta <= -2 or a.clone_alpha <= 0:
+        sys.exit("scvarsim simulate: --clone-beta must be > -2 and --clone-alpha > 0")
+    if not (1 <= a.clone_leaves[0] <= a.clone_leaves[1]) or a.clone_leaves_scale <= 0:
+        sys.exit("scvarsim simulate: --clone-leaves needs 1 <= MIN <= MAX; --clone-leaves-scale > 0")
     tools = find_tools()
     out = os.path.abspath(a.out)
     work = os.path.join(out, "work")
@@ -83,7 +89,11 @@ def cmd_simulate(a):
                   outdir=work, tools=tools, sample_name=m["sample_name"],
                   replicate=a.replicate, read_len=m["read_length"], n_cores=a.threads,
                   cts_fraction=a.cts_fraction, somatic=somatic, error_profile=profile,
-                  cell_labels=labels, editing_populations=pops)
+                  cell_labels=labels, editing_populations=pops,
+                  somatic_coding=a.somatic_coding, somatic_noncoding=a.somatic_noncoding,
+                  somatic_min_alt_reads=a.somatic_min_alt_reads, clone_beta=a.clone_beta,
+                  clone_alpha=a.clone_alpha, clone_leaves_min=a.clone_leaves[0],
+                  clone_leaves_max=a.clone_leaves[1], clone_leaves_scale=a.clone_leaves_scale)
     print("[scvarsim] collecting results")
     summary = organize(work, out, m["sample_name"], threads=a.threads, keep_work=a.keep_work)
     with open(os.path.join(out, "summary.txt"), "w") as fh:
@@ -156,6 +166,24 @@ def main(argv=None):
                          "position), e.g. truth/sequencing_error_rates.txt of another run")
     ps.add_argument("--allelic-ratios", help="allelic-ratio distribution to use instead of the one "
                                           "given to prepare (.rds numeric vector)")
+    sm = ps.add_argument_group("somatic mutation model (defaults: scVarSim 20261110 datasets)")
+    sm.add_argument("--somatic-coding", type=int, default=200,
+                    help="coding somatic mutations per chromosome")
+    sm.add_argument("--somatic-noncoding", type=int, default=200,
+                    help="non-coding somatic mutations per chromosome")
+    sm.add_argument("--somatic-min-alt-reads", type=int, default=1,
+                    help="minimum alternative-allele reads from the carrier cells of each mutation "
+                         "(0: no requirement)")
+    sm.add_argument("--clone-beta", type=float, default=0.0,
+                    help="Aldous beta-splitting parameter of the clonal phylogeny "
+                         "(0: Yule; -1.5: PDA; larger: more balanced)")
+    sm.add_argument("--clone-alpha", type=float, default=1.0,
+                    help="Dirichlet concentration of clone proportions (smaller: more unequal)")
+    sm.add_argument("--clone-leaves", type=int, nargs=2, default=[3, 8], metavar=("MIN", "MAX"),
+                    help="minimum and maximum number of terminal clones per cell population")
+    sm.add_argument("--clone-leaves-scale", type=int, default=20,
+                    help="terminal clones per population = round(sqrt(cells / scale)), "
+                         "bounded by --clone-leaves")
     ps.add_argument("--keep-work", action="store_true",
                     help="keep the intermediate files in <out>/work (large)")
     ps.set_defaults(func=cmd_simulate)
