@@ -714,7 +714,40 @@ def subset_annotation(annotation, chrom, outdir):
     return out
 
 
-def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
+def check_allelic_ratios(path, outdir):
+    """Path of an .rds file with the allelic-ratio distribution used for allele-specific expression.
+
+    An .rds file (numeric vector, as used for the 20261110 datasets) is used as is; a text file
+    with one ratio per line is converted to .rds. Values must lie between 0 and 1.
+    """
+    if not os.path.exists(path):
+        raise InputError("--allelic-ratios: file not found: %s" % path)
+    if path.lower().endswith(".rds"):
+        out = os.path.abspath(path)
+        code = ("x <- as.double(readRDS(commandArgs(TRUE)[1])); x <- x[is.finite(x)]; "
+                "cat(length(x), min(x), max(x))")
+        src = out
+    else:
+        out = os.path.join(outdir, "allelic_ratios.rds")
+        code = ("x <- scan(commandArgs(TRUE)[1], quiet = TRUE); x <- x[is.finite(x)]; "
+                "saveRDS(x, commandArgs(TRUE)[2]); cat(length(x), min(x), max(x))")
+        src = os.path.abspath(path)
+    res = subprocess.run(["Rscript", "-e", code, src, out], stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, universal_newlines=True)
+    try:
+        n, lo, hi = res.stdout.split()[:3]
+        n, lo, hi = int(n), float(lo), float(hi)
+    except ValueError:
+        raise InputError("--allelic-ratios: cannot read %s as an .rds numeric vector or a text file "
+                         "with one ratio per line (%s)" % (path, res.stderr.strip()[-200:]))
+    if n == 0 or lo < 0 or hi > 1:
+        raise InputError("--allelic-ratios: %s must contain ratios between 0 and 1 (found %d values, "
+                         "range %g-%g)" % (path, n, lo, hi))
+    log("     allelic-ratio distribution: %d values from %s" % (n, path))
+    return out
+
+
+def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=None,
             dbsnp=None, darned=None, cosmic_coding=None, cosmic_noncoding=None,
             snps=None, indels=None, editing=None, somatic=None, no_somatic=False,
             cell_labels=None, sample_name=None, threads=4, seed=2026):
@@ -727,10 +760,9 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
     os.makedirs(vdir, exist_ok=True)
     logfile = os.path.join(outdir, "prepare.log")
     rng = np.random.RandomState(seed)
-    if resources:
-        if darned is None and os.path.exists(os.path.join(resources, "DARNED_hg38.txt.gz")):
-            darned = os.path.join(resources, "DARNED_hg38.txt.gz")
-    pool = os.path.join(resources, "allelic_ratio_all_pooled.rds") if resources else None
+    if not allelic_ratios:
+        raise InputError("give --allelic-ratios (the allelic-ratio distribution, e.g. "
+                         "scvarsim_resources/allelic_ratio_all_pooled.rds)")
     for name, val in (("--bam", bam), ("--barcodes", barcodes), ("--ref", reference),
                       ("--annotation", annotation)):
         if not os.path.exists(val):
@@ -743,7 +775,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
         raise InputError("give --dbsnp to find germline SNPs/indels in your BAM, or give your "
                          "own lists with --snps and --indels")
     if need_edit and not darned:
-        raise InputError("give --darned (or --resources) to find RNA editing sites, or your own "
+        raise InputError("give --darned (an RNA editing database) to find RNA editing sites, or your own "
                          "list with --editing")
     if need_som and not (cosmic_coding or cosmic_noncoding):
         raise InputError("give the COSMIC files (--cosmic-coding / --cosmic-noncoding) to find "
@@ -756,6 +788,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
     if chrom not in chrom_len:
         raise InputError("%s is not a sequence in the reference FASTA" % chrom)
     chrom_len = int(chrom_len[chrom])
+    pool = check_allelic_ratios(allelic_ratios, outdir)
     cells = read_barcodes(barcodes, os.path.join(outdir, "barcodes.txt"))
     populations = None
     if cell_labels:
@@ -919,7 +952,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, resources=None,
         "cell_labels": "cell_labels.txt" if populations else None,
         "cell_populations": populations,
         "editing_cell_populations": rel(pop_file, outdir) if pop_file else None,
-        "allelic_ratio_pool": os.path.abspath(pool) if pool else None,
+        "allelic_ratio_pool": pool,
         "sources": src, "counts": counts, "seed": seed,
     }
     with open(os.path.join(outdir, "scvarsim_inputs.json"), "w") as fh:

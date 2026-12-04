@@ -20,7 +20,8 @@ chromosome 19), the simulation of user data and the use of the ground-truth anno
 
 ```bash
 scvarsim prepare  --bam my.bam --barcodes barcodes.tsv.gz --ref genome.fa --annotation genes.gtf \
-                  --chrom chr19 --resources scvarsim_resources --dbsnp dbsnp.vcf.gz \
+                  --chrom chr19 --allelic-ratios allelic_ratio_all_pooled.rds \
+                  --dbsnp dbsnp.vcf.gz --darned DARNED_hg38.txt.gz \
                   --cosmic-coding ... --cosmic-noncoding ... --out inputs_chr19
 scvarsim simulate --inputs inputs_chr19 --out sim_chr19 --threads 16
 ```

@@ -40,9 +40,9 @@ scvarsim check                               # the last line should read "All go
 ```
 
 The resource files comprise the empirical distribution of allelic ratios used to model
-allele-specific expression (King et al., 2026) and the DARNED RNA editing database (Kiran
-and Baranov, 2010) converted from hg19 to GRCh38 coordinates. Download them together with the
-example dataset:
+allele-specific expression (`allelic_ratio_all_pooled.rds`; King et al., 2026) and the DARNED
+RNA editing database (`DARNED_hg38.txt.gz`; Kiran and Baranov, 2010) converted from hg19 to
+GRCh38 coordinates. Download them together with the example dataset:
 
 ```bash
 wget https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_resources.tar.gz
@@ -77,16 +77,18 @@ COSMIC v104 was used for the scVarSim 20261110 datasets; later releases are supp
 
 ```bash
 scvarsim prepare \
-  --bam        scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes   scvarsim_example/barcodes.tsv.gz \
-  --ref        scvarsim_example/chr19.fa \
-  --annotation scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom      chr19 \
-  --resources  scvarsim_resources \
-  --dbsnp      scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --bam              scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes         scvarsim_example/barcodes.tsv.gz \
+  --ref              scvarsim_example/chr19.fa \
+  --annotation       scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom            chr19 \
+  --allelic-ratios   scvarsim_resources/allelic_ratio_all_pooled.rds \
+  --dbsnp            scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --darned           scvarsim_resources/DARNED_hg38.txt.gz \
   --cosmic-coding    cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
   --cosmic-noncoding cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
-  --out example_inputs --threads 4
+  --out              example_inputs \
+  --threads          4
 ```
 
 `scvarsim prepare` processes the input BAM file in three steps.
@@ -148,6 +150,21 @@ and the corresponding `.tbi` index). Chromosome names must follow the `chr1`, `c
 convention used by GENCODE, UCSC and 10x Genomics references. Stages 1 and 2 are run
 separately for each chromosome.
 
+**Reference resources.** Each resource is specified as a file and can be replaced by a
+user-specified file in the same format:
+
+| option | content | format |
+|---|---|---|
+| `--allelic-ratios` | empirical distribution of allelic expression ratios; one ratio is sampled per gene or intergene | R data file (`.rds`) containing a numeric vector, or a text file with one ratio (0–1) per line |
+| `--dbsnp` | known germline variants | bgzip-compressed, tabix-indexed VCF file |
+| `--darned` | known RNA editing sites | table with the columns `chrom`, `coordinate`, `strand`, `inchr` and `inrna` (DARNED format: bases on the transcribed strand, `I` for inosine) |
+| `--cosmic-coding`, `--cosmic-noncoding` | known somatic mutations (coding and non-coding pools) | VCF files (COSMIC normalized VCF format) |
+
+`--allelic-ratios` is always required; `--dbsnp`, `--darned` and the COSMIC files are required
+only for the event classes that are inferred from the input BAM file. Editing sites from other
+databases, such as REDIportal, can be supplied with `--darned` after conversion to these
+columns.
+
 ### User-specified ground-truth events (optional)
 
 Each of the following options replaces the corresponding inferred event class; classes that
@@ -156,17 +173,18 @@ example directory. When all four classes are specified, no external database is 
 
 ```bash
 scvarsim prepare \
-  --bam        scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes   scvarsim_example/barcodes.tsv.gz \
-  --ref        scvarsim_example/chr19.fa \
-  --annotation scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom      chr19 \
-  --resources  scvarsim_resources \
-  --snps    scvarsim_example/my_snps.tsv \
-  --indels  scvarsim_example/my_indels.vcf \
-  --editing scvarsim_example/my_editing.tsv \
-  --somatic scvarsim_example/my_somatic.tsv \
-  --out my_inputs --threads 4
+  --bam              scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes         scvarsim_example/barcodes.tsv.gz \
+  --ref              scvarsim_example/chr19.fa \
+  --annotation       scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom            chr19 \
+  --allelic-ratios   scvarsim_resources/allelic_ratio_all_pooled.rds \
+  --snps             scvarsim_example/my_snps.tsv \
+  --indels           scvarsim_example/my_indels.vcf \
+  --editing          scvarsim_example/my_editing.tsv \
+  --somatic          scvarsim_example/my_somatic.tsv \
+  --out              my_inputs \
+  --threads          4
 ```
 
 Tables are tab-delimited text files with a header line and may be gzip-compressed. Positions
@@ -265,17 +283,18 @@ sites without a population are modeled as ubiquitous. For example:
 
 ```bash
 scvarsim prepare \
-  --bam         scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes    scvarsim_example/barcodes.tsv.gz \
-  --ref         scvarsim_example/chr19.fa \
-  --annotation  scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom       chr19 \
-  --resources   scvarsim_resources \
-  --dbsnp       scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --bam              scvarsim_example/GM12878_chr19_example.bam \
+  --barcodes         scvarsim_example/barcodes.tsv.gz \
+  --ref              scvarsim_example/chr19.fa \
+  --annotation       scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
+  --chrom            chr19 \
+  --allelic-ratios   scvarsim_resources/allelic_ratio_all_pooled.rds \
+  --dbsnp            scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
+  --cell-labels      scvarsim_example/my_cell_labels.tsv \
+  --editing          scvarsim_example/my_editing_by_population.tsv \
   --no-somatic \
-  --cell-labels scvarsim_example/my_cell_labels.tsv \
-  --editing     scvarsim_example/my_editing_by_population.tsv \
-  --out labels_inputs --threads 4
+  --out              labels_inputs \
+  --threads          4
 ```
 
 ---

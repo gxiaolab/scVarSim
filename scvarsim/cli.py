@@ -18,7 +18,7 @@ def cmd_prepare(a):
     from .prepare import prepare, InputError
     try:
         prepare(bam=a.bam, barcodes=a.barcodes, reference=a.ref, annotation=a.annotation,
-                chrom=a.chrom, outdir=a.out, resources=a.resources, dbsnp=a.dbsnp,
+                chrom=a.chrom, outdir=a.out, allelic_ratios=a.allelic_ratios, dbsnp=a.dbsnp,
                 darned=a.darned, cosmic_coding=a.cosmic_coding,
                 cosmic_noncoding=a.cosmic_noncoding, snps=a.snps, indels=a.indels,
                 editing=a.editing, somatic=a.somatic, no_somatic=a.no_somatic,
@@ -36,10 +36,10 @@ def cmd_simulate(a):
         sys.exit("scvarsim simulate: %s not found; run `scvarsim prepare` first" % mpath)
     m = json.load(open(mpath))
     p = lambda key: os.path.join(inputs, m[key])
-    pool = a.ase_pool or m.get("allelic_ratio_pool")
+    pool = a.allelic_ratios or m.get("allelic_ratio_pool")
     if not pool or not os.path.exists(pool):
         sys.exit("scvarsim simulate: allele-specific expression pool not found (%s). Give "
-                 "--ase-pool allelic_ratio_all_pooled.rds or --resources at the prepare step."
+                 "--allelic-ratios (e.g. scvarsim_resources/allelic_ratio_all_pooled.rds)."
                  % pool)
     n_som = _count_records(p("somatic_coding")) + _count_records(p("somatic_noncoding"))
     labels = p("cell_labels") if m.get("cell_labels") else None
@@ -114,10 +114,13 @@ def main(argv=None):
     g.add_argument("--annotation", required=True, help="gene annotation (GFF3 or GTF, may be .gz)")
     g.add_argument("--chrom", required=True, help="chromosome to simulate, e.g. chr19")
     g.add_argument("--out", required=True, help="output folder for the prepared inputs")
-    d = pp.add_argument_group("databases (used when you do not give your own lists)")
-    d.add_argument("--resources", help="scvarsim_resources folder (DARNED + ASE pool)")
-    d.add_argument("--dbsnp", help="dbSNP VCF (.vcf.gz, indexed)")
-    d.add_argument("--darned", help="DARNED table (default: <resources>/DARNED_hg38.txt.gz)")
+    g.add_argument("--allelic-ratios", required=True,
+                   help="allelic-ratio distribution for allele-specific expression: .rds numeric "
+                        "vector, or text file with one ratio (0-1) per line")
+    d = pp.add_argument_group("databases (needed for the classes inferred from the BAM)")
+    d.add_argument("--dbsnp", help="dbSNP VCF (bgzip-compressed, tabix-indexed)")
+    d.add_argument("--darned", help="RNA editing database: table with columns chrom, coordinate, "
+                                    "strand, inchr, inrna (DARNED format)")
     d.add_argument("--cosmic-coding", help="COSMIC Cosmic_GenomeScreensMutant_Normal_*.vcf.gz")
     d.add_argument("--cosmic-noncoding", help="COSMIC Cosmic_NonCodingVariants_Normal_*.vcf.gz")
     u = pp.add_argument_group("your own lists (each replaces one class)")
@@ -148,7 +151,8 @@ def main(argv=None):
                     help="sequencing-error profile to use instead of the one measured in the BAM: "
                          "a table written by fgbio ErrorRateByReadPosition (one row per read "
                          "position), e.g. truth/sequencing_error_rates.txt of another run")
-    ps.add_argument("--ase-pool", help="allelic_ratio_all_pooled.rds (default: from --resources)")
+    ps.add_argument("--allelic-ratios", help="allelic-ratio distribution to use instead of the one "
+                                          "given to prepare (.rds numeric vector)")
     ps.add_argument("--keep-work", action="store_true",
                     help="keep the intermediate files in <out>/work (large)")
     ps.set_defaults(func=cmd_simulate)
