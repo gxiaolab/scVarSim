@@ -59,9 +59,9 @@ tar -xzf scvarsim_resources.tar.gz
 tar -xzf scvarsim_example.tar.gz
 ```
 
-Somatic mutation candidates are drawn from the COSMIC catalog (Tate et al., 2019), which
-cannot be redistributed. After registration (free for academic use), download the GRCh38
-files [Genome Screens Mutant VCF (normalized)](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal)
+Somatic mutation candidates are drawn from a database of known somatic mutations; the
+example uses the COSMIC catalog (Tate et al., 2019), which cannot be redistributed. After
+registration (free for academic use), download the GRCh38 files [Genome Screens Mutant VCF (normalized)](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal)
 and [Non Coding Variants VCF (normalized)](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal)
 and extract them into a directory named `cosmic`:
 
@@ -83,8 +83,8 @@ scvarsim prepare \
   --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
   --genetic-variants-database scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
   --rna-editing-database      scvarsim_resources/DARNED_hg38.txt.gz \
-  --cosmic-coding             cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
-  --cosmic-noncoding          cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
+  --somatic-database          cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
+                              cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
   --out                       example_inputs \
   --threads                   4
 ```
@@ -95,9 +95,10 @@ Synthetic reads and ground-truth annotations are then generated with `scvarsim s
 scvarsim simulate --inputs example_inputs --out example_output --threads 4
 ```
 
-Without the COSMIC files, the two `--cosmic-*` options are replaced by `--no-somatic`. The
-output directory contains the synthetic FASTQ files (`reads/`), the synthetic UMI count
-matrices (`expression/`) and the ground-truth annotations (`truth/`), which are described in
+Any VCF file of known somatic mutations can be given to `--somatic-database`; without one,
+the option is replaced by `--no-somatic`. The output directory contains the synthetic FASTQ
+files (`reads/`), the synthetic UMI count matrices (`expression/`) and the ground-truth
+annotations (`truth/`), which are described in
 the [tutorial](tutorials/simulation.md#stage-3-output-and-benchmarking).
 
 ## Tutorials

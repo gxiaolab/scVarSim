@@ -20,8 +20,8 @@ def cmd_prepare(a):
         prepare(bam=a.bam, barcodes=a.barcodes, reference=a.ref, annotation=a.annotation,
                 chrom=a.chrom, outdir=a.out, allelic_ratios=a.allelic_ratios,
                 genetic_variants_database=a.genetic_variants_database,
-                rna_editing_database=a.rna_editing_database, cosmic_coding=a.cosmic_coding,
-                cosmic_noncoding=a.cosmic_noncoding, snps=a.snps, indels=a.indels,
+                rna_editing_database=a.rna_editing_database,
+                somatic_database=a.somatic_database, snps=a.snps, indels=a.indels,
                 editing=a.editing, somatic=a.somatic, no_somatic=a.no_somatic,
                 cell_labels=a.cell_labels, sample_name=a.sample_name, threads=a.threads,
                 seed=a.seed)
@@ -134,8 +134,9 @@ def main(argv=None):
     d.add_argument("--rna-editing-database",
                    help="known RNA editing sites, e.g. DARNED: table with columns chrom, "
                         "coordinate, strand, inchr, inrna (DARNED format)")
-    d.add_argument("--cosmic-coding", help="COSMIC Cosmic_GenomeScreensMutant_Normal_*.vcf.gz")
-    d.add_argument("--cosmic-noncoding", help="COSMIC Cosmic_NonCodingVariants_Normal_*.vcf.gz")
+    d.add_argument("--somatic-database", nargs="+", metavar="VCF",
+                   help="known somatic mutations, e.g. the COSMIC VCF files: one or more VCF files; "
+                        "sites in annotated coding sequences form the coding pool")
     u = pp.add_argument_group("your own lists (each replaces one class)")
     u.add_argument("--snps", help="germline SNPs (VCF or TSV)")
     u.add_argument("--indels", help="germline indels (VCF or TSV)")

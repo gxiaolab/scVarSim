@@ -46,9 +46,10 @@ lymphoblastoid cell line GM12878 (Osorio et al., 2019; 7,238 cells), restricted 
 region of chromosome 19 (45.0–46.0 Mb), together with the corresponding GRCh38 sequence,
 GENCODE v42 annotation and dbSNP (build 151) common variants.
 
-Somatic mutation candidates are drawn from the COSMIC catalog (Tate et al., 2019), which
-cannot be redistributed. After registration (free for academic use), download the following
-GRCh38 files and extract them into a directory named `cosmic`:
+Somatic mutation candidates are drawn from a database of known somatic mutations. The
+example uses the COSMIC catalog (Tate et al., 2019), which cannot be redistributed. After
+registration (free for academic use), download the following GRCh38 files and extract them
+into a directory named `cosmic`:
 
 - Genome Screens Mutant VCF (normalized): <https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal>
 - Non Coding Variants VCF (normalized): <https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal>
@@ -73,8 +74,8 @@ scvarsim prepare \
   --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
   --genetic-variants-database scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
   --rna-editing-database      scvarsim_resources/DARNED_hg38.txt.gz \
-  --cosmic-coding             cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
-  --cosmic-noncoding          cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
+  --somatic-database          cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
+                              cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
   --out                       example_inputs \
   --threads                   4
 ```
@@ -100,7 +101,7 @@ scvarsim prepare \
 |:---|:---|:---|:---|
 | Germline SNP or indel | variant calls | listed in the genetic-variant database (`--genetic-variants-database`) | variants with an allele frequency (AF; alternative-allele reads divided by total reads, aggregated across cells) > 0.9 are modeled as homozygous and assigned to both haplotypes; all other variants are modeled as heterozygous and assigned to one randomly selected haplotype |
 | RNA editing site | positions of the RNA editing database (`--rna-editing-database`) with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited | modeled as ubiquitous (edited in all cell populations); the site-specific editing level is estimated as the number of edited reads divided by the total number of reads at the site |
-| Somatic mutation | variant calls | listed in COSMIC (`--cosmic-coding`, `--cosmic-noncoding`) | single-nucleotide variants, classified as coding or non-coding according to the COSMIC catalog |
+| Somatic mutation | variant calls | listed in the somatic mutation database (`--somatic-database`) | single-nucleotide variants, classified as coding if they lie within annotated coding sequences (CDS) and as non-coding otherwise |
 
 The event classes are mutually exclusive and are assigned hierarchically, as in the scVarSim
 20261110 datasets: positions of germline variants are excluded from the RNA editing and
@@ -113,8 +114,8 @@ On completion, `scvarsim prepare` reports the number of events in each class:
   germline SNPs                         187   variant calls in the genetic-variant database (...)
   germline indels                         4   variant calls in the genetic-variant database (...)
   RNA editing sites                     127   database sites with >= 3 reference and >= 3 edited reads (...)
-  somatic candidates (coding)             2   variant calls in COSMIC (...)
-  somatic candidates (noncoding)          1
+  somatic candidates (coding)             0   variant calls in the somatic mutation database (...)
+  somatic candidates (noncoding)          2
 ```
 
 Editing sites with an estimated editing level outside 0.01–0.99 are excluded from the
@@ -150,7 +151,7 @@ same format:
 | `--allelic-ratios` | empirical distribution of allelic expression ratios; one ratio is sampled per gene or intergene | R data file (`.rds`) containing a numeric vector, or a text file with one ratio (0–1) per line |
 | `--genetic-variants-database` | known germline variants (dbSNP in the example) | bgzip-compressed, tabix-indexed VCF file |
 | `--rna-editing-database` | known RNA editing sites (DARNED in the example) | table with the columns `chrom`, `coordinate`, `strand`, `inchr` and `inrna` (DARNED format: bases on the transcribed strand, `I` for inosine) |
-| `--cosmic-coding`, `--cosmic-noncoding` | known somatic mutations (coding and non-coding pools) | VCF files (COSMIC normalized VCF format) |
+| `--somatic-database` | known somatic mutations (COSMIC in the example) | one or more VCF files (plain or bgzip-compressed); sites within annotated coding sequences (CDS) form the coding pool and all other sites the non-coding pool |
 
 `--allelic-ratios` is always required; the genetic-variant, RNA editing and somatic mutation
 databases are required only for the event classes that are inferred from the input BAM file.
@@ -255,12 +256,12 @@ On completion, a summary is reported; values vary slightly between runs owing to
 sampling:
 
 ```
-[scvarsim] done in 3.1 min. Output: example_output
+[scvarsim] done in 4.7 min. Output: example_output
   cells                                      7238
-  read pairs                                 323925
-  germline SNPs (with >=1 ALT read)          185
+  read pairs                                 324752
+  germline SNPs (with >=1 ALT read)          187
   germline indels (with >=1 ALT read)        4
-  RNA editing sites (with >=1 edited read)   123
+  RNA editing sites (with >=1 edited read)   121
   somatic mutations                          2
 ```
 

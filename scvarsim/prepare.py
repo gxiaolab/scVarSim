@@ -8,7 +8,8 @@
 3. Label each call, in priority order:
        in the genetic-variant database (e.g. dbSNP) -> germline SNP / indel
        else in the RNA editing database (e.g. DARNED)  -> RNA editing site
-       else in COSMIC  -> somatic mutation candidate (coding or noncoding)
+       else in the somatic mutation database (e.g. COSMIC) -> somatic mutation candidate
+            (coding if within an annotated CDS, noncoding otherwise)
    Any of the four lists (SNPs, indels, RNA editing, somatic) can be replaced by your own file.
 """
 import gzip
@@ -620,14 +621,19 @@ def user_somatic(path, chrom, annotation):
     if len(snv) < len(rows):
         log("     %d somatic row(s) are not single-base substitutions and were skipped"
             % (len(rows) - len(snv)))
+    in_cds = cds_classifier(annotation, chrom)
+    return [{"pos": p, "ref": r, "alt": a, "class": c or ("coding" if in_cds(p) else "noncoding")}
+            for p, r, a, c in snv]
+
+
+def cds_classifier(annotation, chrom):
+    """Function telling whether a position lies within an annotated coding sequence (CDS)."""
     starts, ends = cds_intervals(annotation, chrom)
-    out = []
-    for p, r, a, c in snv:
-        if not c:
-            i = np.searchsorted(starts, p, side="right") - 1
-            c = "coding" if i >= 0 and p <= ends[i] else "noncoding"
-        out.append({"pos": p, "ref": r, "alt": a, "class": c})
-    return out
+
+    def in_cds(p):
+        i = np.searchsorted(starts, p, side="right") - 1
+        return bool(i >= 0 and p <= ends[i])
+    return in_cds
 
 
 # --------------------------------------------------------------------------------------
@@ -750,7 +756,7 @@ def check_allelic_ratios(path, outdir):
 
 def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=None,
             genetic_variants_database=None, rna_editing_database=None,
-            cosmic_coding=None, cosmic_noncoding=None,
+            somatic_database=None,
             snps=None, indels=None, editing=None, somatic=None, no_somatic=False,
             cell_labels=None, sample_name=None, threads=4, seed=2026):
     if not chrom.lower().startswith("chr"):
@@ -779,9 +785,13 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
     if need_edit and not rna_editing_database:
         raise InputError("give --rna-editing-database to infer RNA editing sites from the BAM, or your own "
                          "list with --editing")
-    if need_som and not (cosmic_coding or cosmic_noncoding):
-        raise InputError("give the COSMIC files (--cosmic-coding / --cosmic-noncoding) to find "
-                         "somatic mutation sites, your own list with --somatic, or --no-somatic")
+    somatic_database = [somatic_database] if isinstance(somatic_database, str) else (somatic_database or [])
+    if need_som and not somatic_database:
+        raise InputError("give --somatic-database (e.g. the COSMIC VCF files) to infer somatic "
+                         "mutation sites from the BAM, your own list with --somatic, or --no-somatic")
+    for f in somatic_database:
+        if not os.path.exists(f):
+            raise InputError("--somatic-database: file not found: %s" % f)
 
     ref = link_reference(os.path.abspath(reference), outdir)
     sizes = os.path.join(outdir, "genome.sizes")
@@ -885,13 +895,16 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
                 and (c["pos"], c["ref"], c["alt"]) not in called_germline
                 and c["pos"] not in germline_pos and c["pos"] not in edit_pos]
         free_pos = {c["pos"] for c in free}
-        for cls, path in (("coding", cosmic_coding), ("noncoding", cosmic_noncoding)):
-            if path:
-                keys = db_keys(path, chrom, free_pos, snv_only=True)
-                som[cls] = [{"pos": c["pos"], "ref": c["ref"], "alt": c["alt"]} for c in free
-                            if (c["pos"], c["ref"], c["alt"]) in keys]
-        src["somatic"] = "variant calls in COSMIC (%s)" % ", ".join(
-            os.path.basename(p) for p in (cosmic_coding, cosmic_noncoding) if p)
+        keys = set()
+        for path in somatic_database:
+            keys |= db_keys(path, chrom, free_pos, snv_only=True)
+        in_cds = cds_classifier(ann, chrom)
+        for c in free:
+            if (c["pos"], c["ref"], c["alt"]) in keys:
+                som["coding" if in_cds(c["pos"]) else "noncoding"].append(
+                    {"pos": c["pos"], "ref": c["ref"], "alt": c["alt"]})
+        src["somatic"] = "variant calls in the somatic mutation database (%s)" % ", ".join(
+            os.path.basename(p) for p in somatic_database)
     else:
         for s in user_somatic(somatic, chrom, ann):
             if s["pos"] not in germline_pos and s["pos"] not in edit_pos:

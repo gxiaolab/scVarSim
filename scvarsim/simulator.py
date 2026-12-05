@@ -272,6 +272,21 @@ import subprocess
 import pysam
 
 
+def load_somatic_snvs(vcf, chrom):
+    """scIsoSim._load_cosmic_snvs(vcf, chrom), or an empty table when the VCF has no records.
+
+    Added for scVarSim (not in the 20261110 driver): the engine extracts the SNVs with
+    `grep -v '^#'` under `set -o pipefail`, which fails on a VCF without records, e.g. a somatic
+    class (coding or noncoding) with no candidate. Results are unchanged for non-empty files.
+    """
+    import gzip
+    with (gzip.open(vcf, "rt") if vcf.endswith(".gz") else open(vcf)) as fh:
+        if not any(not line.startswith("#") for line in fh):
+            return pd.DataFrame({"chrom": pd.Series(dtype=str), "pos": pd.Series(dtype=int),
+                                 "ref": pd.Series(dtype=str), "alt": pd.Series(dtype=str)})
+    return scIsoSim._load_cosmic_snvs(vcf, chrom)
+
+
 def build_clone_trees(outdirectory, celltype_file="synthetic_cell_barcode.txt.withSynthCluster",
                       layers_min=1, layers_max=5, branching=2, min_cells_per_clone=10,
                       dirichlet_alpha=2.0, layers_mode="spread", seed=2026,
@@ -490,7 +505,7 @@ def introduce_somatic_mutations_clonal(outdirectory, BED_filename_combined_pre, 
     reference.close()
 
     def covered_pool(cosmic_vcf, tag):
-        snv = scIsoSim._load_cosmic_snvs(cosmic_vcf, chrom).drop_duplicates(subset=['pos'])
+        snv = load_somatic_snvs(cosmic_vcf, chrom).drop_duplicates(subset=['pos'])
         snv = snv[~snv['pos'].isin(excl)].copy()
         snv = snv[(snv['pos'] >= 1) & (snv['pos'] <= len(chrom_seq))].copy()
         refbase = np.array([chrom_seq[p - 1] for p in snv['pos'].to_numpy()])
@@ -1198,7 +1213,7 @@ def introduce_somatic_mutations_phylo(outdirectory, BED_filename_combined_pre, r
     reference.close()
 
     def expressed_pool(cosmic_vcf, tag):
-        snv = scIsoSim._load_cosmic_snvs(cosmic_vcf, chrom).drop_duplicates(subset=['pos'])
+        snv = load_somatic_snvs(cosmic_vcf, chrom).drop_duplicates(subset=['pos'])
         snv = snv[~snv['pos'].isin(excl)].copy()
         snv = snv[(snv['pos'] >= 1) & (snv['pos'] <= len(chrom_seq))].copy()
         refb = np.array([chrom_seq[p - 1] for p in snv['pos'].to_numpy()])
