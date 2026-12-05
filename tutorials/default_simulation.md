@@ -1,10 +1,11 @@
-# Simulation of scRNA-seq reads with ground truth
+# Simulation with default settings
 
-This tutorial describes a complete simulation with scVarSim: the inference of ground-truth
-events from a BAM file, the generation of synthetic reads and the use of the ground-truth
-annotations for benchmarking. Installation is described in the
+This tutorial describes a complete simulation with scVarSim using the default settings: the
+inference of ground-truth events from a BAM file, the generation of synthetic reads and the
+use of the ground-truth annotations for benchmarking. Installation is described in the
 [README](../README.md#installation); commands are run from the directory into which the data
-are downloaded.
+are downloaded. The specification of ground-truth events by the user is described in the
+[user-specified ground truth tutorial](user_specified_ground_truth.md).
 
 The input is a BAM file of 10x Genomics Chromium 3′ scRNA-seq data together with the
 reference genome to which it was aligned. A simulation comprises three stages:
@@ -60,7 +61,7 @@ for f in Cosmic_*_VcfNormal_*_GRCh38.tar; do tar -xf "$f" -C cosmic; done
 ls cosmic/*.vcf.gz      # Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz, Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz
 ```
 
-COSMIC v104 was used for the scVarSim 20261110 datasets; later releases are supported.
+Later COSMIC releases can be used in the same way.
 
 ## Stage 1: Preprocessing and inference of ground-truth events
 
@@ -97,14 +98,13 @@ scvarsim prepare \
    genomic position and reference and alternative alleles (dbSNP, DARNED and COSMIC in the
    example):
 
-| event class | candidates | inclusion criterion | model |
-|:---|:---|:---|:---|
-| Germline SNP or indel | variant calls | listed in the genetic-variant database (`--genetic-variants-database`) | variants with an allele frequency (AF; alternative-allele reads divided by total reads, aggregated across cells) > 0.9 are modeled as homozygous and assigned to both haplotypes; all other variants are modeled as heterozygous and assigned to one randomly selected haplotype |
-| RNA editing site | positions of the RNA editing database (`--rna-editing-database`) with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited | modeled as ubiquitous (edited in all cell populations); the site-specific editing level is estimated as the number of edited reads divided by the total number of reads at the site |
-| Somatic mutation | variant calls | listed in the somatic mutation database (`--somatic-database`) | single-nucleotide variants, classified as coding if they lie within annotated coding sequences (CDS) and as non-coding otherwise |
+| event class | candidates | inclusion criterion |
+|:---|:---|:---|
+| Germline SNP or indel | variant calls | listed in the genetic-variant database (`--genetic-variants-database`) |
+| RNA editing site | positions of the RNA editing database (`--rna-editing-database`) with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited |
+| Somatic mutation | variant calls | listed in the somatic mutation database (`--somatic-database`) |
 
-The event classes are mutually exclusive and are assigned hierarchically, as in the scVarSim
-20261110 datasets: positions of germline variants are excluded from the RNA editing and
+The event classes are mutually exclusive and are assigned hierarchically: positions of germline variants are excluded from the RNA editing and
 somatic sets, and positions of RNA editing sites are excluded from the somatic set.
 
 On completion, `scvarsim prepare` reports the number of events in each class:
@@ -119,9 +119,9 @@ On completion, `scvarsim prepare` reports the number of events in each class:
 ```
 
 Editing sites with an estimated editing level outside 0.01–0.99 are excluded from the
-simulation, as in the scVarSim 20261110 datasets. Because GM12878 is a non-malignant cell
-line, few variant calls match COSMIC; additional somatic mutations can be specified by the
-user (see below).
+simulation. Because GM12878 is a non-malignant cell line, few variant calls match COSMIC;
+somatic mutations can instead be specified by the user, as described in the
+[user-specified ground truth tutorial](user_specified_ground_truth.md).
 
 ### Input data
 
@@ -154,97 +154,10 @@ same format:
 | `--somatic-database` | known somatic mutations (COSMIC in the example) | one or more VCF files (plain or bgzip-compressed); sites within annotated coding sequences (CDS) form the coding pool and all other sites the non-coding pool |
 
 `--allelic-ratios` is always required; the genetic-variant, RNA editing and somatic mutation
-databases are required only for the event classes that are inferred from the input BAM file.
+databases are required only for the event classes that are inferred from the input BAM file
+and not specified by the user.
 Other databases, such as REDIportal for RNA editing, can be used after conversion to these
 formats.
-
-### User-specified ground-truth events
-
-Each of the following options replaces the corresponding inferred event class; classes that
-are not specified are inferred from the input BAM file. Template files are provided in the
-example directory. When all four classes are specified, no external database is required:
-
-```bash
-scvarsim prepare \
-  --bam                       scvarsim_example/GM12878_chr19_example.bam \
-  --barcodes                  scvarsim_example/barcodes.tsv.gz \
-  --ref                       scvarsim_example/chr19.fa \
-  --annotation                scvarsim_example/gencode.v42.basic.chr19_example.gff3.gz \
-  --chrom                     chr19 \
-  --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
-  --snps                      scvarsim_example/my_snps.tsv \
-  --indels                    scvarsim_example/my_indels.vcf \
-  --editing                   scvarsim_example/my_editing.tsv \
-  --somatic                   scvarsim_example/my_somatic.tsv \
-  --out                       my_inputs \
-  --threads                   4
-```
-
-Tables are tab-delimited text files with a header line and may be gzip-compressed. Positions
-are 1-based, column names are case-insensitive, and only records on the chromosome given by
-`--chrom` are used.
-
-**Germline SNPs and indels (`--snps`, `--indels`).** Templates `my_snps.tsv` and
-`my_indels.vcf`; a table or a VCF file is accepted:
-
-```
-chrom   pos       ref   alt   genotype
-chr19   45005766  C     A     1|1
-chr19   45007882  C     A     1|0
-chr19   45010293  C     T     0|1
-chr19   45013373  T     A     0/1
-chr19   45011443  T     G
-```
-
-The optional `genotype` column specifies the haplotype carrying the alternative allele, in
-VCF notation: `1|0` (haplotype 0), `0|1` (haplotype 1) or `1|1` (both haplotypes;
-homozygous). Variants with unphased (`0/1`) or missing genotypes are assigned to one randomly
-selected haplotype. For VCF input, the `GT` field of the first sample is interpreted in the
-same way. A single file containing both variant types may be supplied to both options:
-`--snps` retains single-nucleotide substitutions and `--indels` retains insertions and
-deletions.
-
-**RNA editing sites (`--editing`).** Template `my_editing.tsv`; a table is accepted:
-
-```
-chrom   pos       strand   level
-chr19   45680406  +        0.30
-chr19   45694258  +
-chr19   45636729  -        0.10
-```
-
-The `strand` column specifies the transcribed strand of the edited RNA. Sites are modeled as
-A-to-I editing (A>G on the plus strand and T>C on the minus strand, in genomic coordinates)
-unless `ref` and `alt` columns specify other alleles on the genomic strand (for example, `C`,
-`T` and strand `+` for C-to-U editing). The optional `level` column (0.01–0.99) specifies the
-site-specific editing level; if it is omitted, the level is estimated from the input BAM file
-as the number of edited reads divided by the total number of reads at the site. Sites can also
-be restricted to one cell population, as described in the
-[cell-population tutorial](cell_populations.md).
-
-**Somatic mutations (`--somatic`).** Template `my_somatic.tsv`; a table or a VCF file is
-accepted:
-
-```
-chrom   pos       ref   alt   class
-chr19   45001658  C     T     coding
-chr19   45067567  C     T     coding
-chr19   45163192  T     C
-chr19   45001686  G     A     noncoding
-chr19   45063610  C     T
-chr19   45120212  T     C
-```
-
-Only single-nucleotide substitutions are supported. The optional `class` column (`coding` or
-`noncoding`) assigns each site to one of two candidate pools; if it is omitted, sites within
-annotated coding sequences (CDS) are classified as coding. For each chromosome, up to 200
-coding and 200 non-coding mutations are sampled uniformly from the listed sites that are
-expressed in the simulated data.
-
-User-specified events are subject to the same hierarchy as inferred events: positions of
-germline variants are excluded from the RNA editing and somatic sets, and positions of RNA
-editing sites are excluded from the somatic set. Somatic mutations can be omitted with
-`--no-somatic`.
 
 ## Stage 2: Simulation
 
@@ -265,14 +178,13 @@ sampling:
   somatic mutations                          2
 ```
 
-The synthetic dataset contains the same number of cells as the input. The defaults of all
-parameters correspond to the scVarSim 20261110 datasets; the following parameters can be
-changed:
+The synthetic dataset contains the same number of cells as the input. The following
+parameters can be changed:
 
 | parameter | default | description | affected output |
 |:---|:---|:---|:---|
 | `--replicate` *r* | `1` | independent simulation replicate; random seeds are offset by 1,000 × (*r* − 1) | all outputs |
-| `--cts-fraction` *f* | `0` | fraction of RNA editing sites designated as cell-population-specific, each assigned to a randomly selected population (0.1 for the 20261110 datasets); see the [cell-population tutorial](cell_populations.md) | `cell_population` column of `truth/rna_editing_sites.tsv`; edited reads |
+| `--cts-fraction` *f* | `0` | fraction of RNA editing sites designated as cell-population-specific, each assigned to a randomly selected population | `cell_population` column of `truth/rna_editing_sites.tsv`; edited reads |
 | `--error-profile` *file* | estimated from the input BAM | position-specific substitution profile in the format written by fgbio `ErrorRateByReadPosition` (columns `position`, `error_rate` and the twelve substitution rates `a_to_c_error_rate` to `t_to_g_error_rate`); profiles of previous simulations (`truth/sequencing_error_rates.txt`) can be reused | sequencing errors in `reads/`; `truth/sequencing_error_rates.txt` |
 | `--allelic-ratios` *file* | file given to `scvarsim prepare` | distribution from which the allelic expression ratio of each gene and intergene is sampled | `truth/allelic_ratios.tsv`; allelic balance of reads |
 | `--somatic-coding` *n* | `200` | maximum number of coding somatic mutations per chromosome | `truth/somatic_mutations.tsv` |

@@ -160,14 +160,14 @@ def main(argv=None):
     ps.add_argument("--threads", type=int, default=4)
     ps.add_argument("--cts-fraction", type=float, default=0.0,
                     help="fraction of RNA editing sites edited in only one cell population "
-                         "(0 = every site edited in every cell; the 20261110 data used 0.10)")
+                         "(0 = every site edited in every cell)")
     ps.add_argument("--error-profile",
                     help="sequencing-error profile to use instead of the one measured in the BAM: "
                          "a table written by fgbio ErrorRateByReadPosition (one row per read "
                          "position), e.g. truth/sequencing_error_rates.txt of another run")
     ps.add_argument("--allelic-ratios", help="allelic-ratio distribution to use instead of the one "
                                           "given to prepare (.rds numeric vector)")
-    sm = ps.add_argument_group("somatic mutation model (defaults: scVarSim 20261110 datasets)")
+    sm = ps.add_argument_group("somatic mutation model")
     sm.add_argument("--somatic-coding", type=int, default=200,
                     help="coding somatic mutations per chromosome")
     sm.add_argument("--somatic-noncoding", type=int, default=200,

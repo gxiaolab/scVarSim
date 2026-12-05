@@ -17,11 +17,6 @@ summarizes the workflow of scVarSim:
 To find out more details about **scVarSim**, see our manuscript *scVarSim enables
 nucleotide-resolution simulation of single-cell transcriptomes* (in preparation).
 
-scVarSim runs on Linux and simulates one chromosome at a time. The example dataset is
-simulated in approximately 5 min on four CPU cores; complete chromosomes require a compute
-node (the GM12878 simulations of chromosomes 1, 2, 3 and 19 required 16 CPU cores,
-260–300 GB of memory and 4–10 h per chromosome).
-
 # Table of contents
 
 1. [Installation](#installation)
@@ -33,7 +28,7 @@ node (the GM12878 simulations of chromosomes 1, 2, 3 and 19 required 16 CPU core
 ## Installation
 
 To install scVarSim, clone the repository and create the conda environment, which specifies
-the software versions used to generate the scVarSim 20261110 datasets:
+the versions of all dependencies:
 
 ```bash
 git clone https://github.com/gxiaolab/scVarSim.git
@@ -99,17 +94,17 @@ Any VCF file of known somatic mutations can be given to `--somatic-database`; wi
 the option is replaced by `--no-somatic`. The output directory contains the synthetic FASTQ
 files (`reads/`), the synthetic UMI count matrices (`expression/`) and the ground-truth
 annotations (`truth/`), which are described in
-the [tutorial](tutorials/simulation.md#stage-3-output-and-benchmarking).
+the [tutorial](tutorials/default_simulation.md#stage-3-output-and-benchmarking).
 
 ## Tutorials
 
 The tutorials demonstrate the applications of **scVarSim**:
 
-- [Simulation of scRNA-seq reads with ground truth](tutorials/simulation.md): inference of
-  ground-truth events from a BAM file, user-specified ground-truth events, simulation
-  parameters, output files and benchmarking.
-- [Cell populations and cell-population-specific RNA editing](tutorials/cell_populations.md):
-  user-defined cell populations and RNA editing restricted to one cell population.
+- [Simulation with default settings](tutorials/default_simulation.md): inference of
+  ground-truth events from a BAM file, simulation parameters, output files and benchmarking.
+- [Simulation with user-specified ground truth](tutorials/user_specified_ground_truth.md):
+  user-specified germline SNPs and indels, RNA editing sites (including
+  cell-population-specific editing), somatic mutations and cell-population labels.
 
 ## Contact
 

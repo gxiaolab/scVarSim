@@ -986,7 +986,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
                      "file); the others are edited in every cell." % len(assigned))
     if outside:
         lines.append("  note: %d editing site(s) have a level outside 0.01-0.99; the simulator "
-                     "skips them (same rule as the 20261110 data)." % outside)
+                     "skips them." % outside)
     if need_snps or need_indels:
         lines.append("  germline calls with allele frequency > %.1f are homozygous; the others are "
                      "placed on a random haplotype." % HOM_AF)
