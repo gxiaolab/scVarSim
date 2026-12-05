@@ -152,13 +152,13 @@ On completion, a summary is reported; values vary slightly between runs owing to
 sampling:
 
 ```
-[scvarsim] done in 4.7 min. Output: example_output
+[scvarsim] done in 5.4 min. Output: example_output
   cells                                      7238
-  read pairs                                 324752
-  germline SNPs (with >=1 ALT read)          187
+  read pairs                                 324446
+  germline SNPs (with >=1 ALT read)          185
   germline indels (with >=1 ALT read)        4
-  RNA editing sites (with >=1 edited read)   121
-  somatic mutations                          2
+  RNA editing sites (with >=1 edited read)   119
+  somatic mutations                          6
 ```
 
 The synthetic dataset contains the same number of cells as the input. The following
