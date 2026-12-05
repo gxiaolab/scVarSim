@@ -73,20 +73,18 @@ populations (ubiquitous editing). The template `my_editing.tsv` lists ubiquitous
 Template `my_somatic.tsv`; a table or a VCF file is accepted:
 
 ```
-chrom   pos       ref   alt   class
-chr19   45001658  C     T     coding
-chr19   45067567  C     T     coding
+chrom   pos       ref   alt
+chr19   45001658  C     T
+chr19   45067567  C     T
 chr19   45163192  T     C
-chr19   45001686  G     A     noncoding
+chr19   45001686  G     A
 chr19   45063610  C     T
 chr19   45120212  T     C
 ```
 
-Only single-nucleotide substitutions are supported. The optional `class` column (`coding` or
-`noncoding`) assigns each site to one of two candidate pools; if it is omitted, sites within
-annotated coding sequences (CDS) are classified as coding. For each chromosome, up to 200
-coding and 200 non-coding mutations are sampled uniformly from the listed sites that are
-expressed in the simulated data and placed on the clonal phylogeny of one cell population.
+Only single-nucleotide substitutions are supported. For each chromosome, up to 400 mutations
+(`--somatic-mutations`) are sampled uniformly from the listed sites that are expressed in the
+simulated data and placed on the clonal phylogeny of one cell population.
 Somatic mutations can be omitted with `--no-somatic`.
 
 ### Cell-population labels (`--cell-labels`)

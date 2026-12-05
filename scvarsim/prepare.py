@@ -9,7 +9,6 @@
        in the genetic-variant database (e.g. dbSNP) -> germline SNP / indel
        else in the RNA editing database (e.g. DARNED)  -> RNA editing site
        else in the somatic mutation database (e.g. COSMIC) -> somatic mutation candidate
-            (coding if within an annotated CDS, noncoding otherwise)
    Any of the four lists (SNPs, indels, RNA editing, somatic) can be replaced by your own file.
 """
 import gzip
@@ -574,66 +573,26 @@ def measure_levels(bam, chrom, sites):
             s["depth"] = sum(counts(bf, s, strand_filter=True).values())
 
 
-def cds_intervals(annotation, chrom):
-    starts, ends = [], []
-    names = set(chrom_aliases(chrom))
-    with open_text(annotation) as fh:
-        for ln in fh:
-            if ln.startswith("#"):
-                continue
-            f = ln.split("\t", 5)
-            if len(f) > 4 and f[2] == "CDS" and f[0] in names:
-                starts.append(int(f[3])); ends.append(int(f[4]))
-    if not starts:
-        return np.array([], dtype=int), np.array([], dtype=int)
-    order = np.argsort(starts)
-    s, e = np.array(starts)[order], np.array(ends)[order]
-    ms, me = [s[0]], [e[0]]
-    for a, b in zip(s[1:], e[1:]):
-        if a <= me[-1] + 1:
-            me[-1] = max(me[-1], b)
-        else:
-            ms.append(a); me.append(b)
-    return np.array(ms), np.array(me)
-
-
-def user_somatic(path, chrom, annotation):
+def user_somatic(path, chrom):
     rows = []
     if is_vcf(path):
         for f in vcf_lines(path, chrom):
             for alt in f[4].upper().split(","):
-                rows.append((int(f[1]), f[3].upper(), alt, ""))
+                rows.append((int(f[1]), f[3].upper(), alt))
     else:
         df = read_table(path, "somatic")
         for col in ("ref", "alt"):
             if col not in df.columns:
                 raise InputError("somatic file %s has no '%s' column" % (path, col))
         df = df[df["chrom"].isin(chrom_aliases(chrom))]
-        cls = df["class"] if "class" in df.columns else [""] * len(df)
-        for p, r, a, c in zip(df["pos"], df["ref"], df["alt"], cls):
-            c = "" if c is None or pd.isna(c) else str(c).strip().lower()
-            if c not in ("", "coding", "noncoding"):
-                raise InputError("somatic file %s: 'class' must be coding or noncoding (got %r)"
-                                 % (path, c))
-            rows.append((to_pos(p), str(r).upper(), str(a).upper(), c))
+        for p, r, a in zip(df["pos"], df["ref"], df["alt"]):
+            rows.append((to_pos(p), str(r).upper(), str(a).upper()))
     snv = [r for r in rows if len(r[1]) == 1 and len(r[2]) == 1 and r[1] != r[2]
            and r[1] in "ACGT" and r[2] in "ACGT"]
     if len(snv) < len(rows):
         log("     %d somatic row(s) are not single-base substitutions and were skipped"
             % (len(rows) - len(snv)))
-    in_cds = cds_classifier(annotation, chrom)
-    return [{"pos": p, "ref": r, "alt": a, "class": c or ("coding" if in_cds(p) else "noncoding")}
-            for p, r, a, c in snv]
-
-
-def cds_classifier(annotation, chrom):
-    """Function telling whether a position lies within an annotated coding sequence (CDS)."""
-    starts, ends = cds_intervals(annotation, chrom)
-
-    def in_cds(p):
-        i = np.searchsorted(starts, p, side="right") - 1
-        return bool(i >= 0 and p <= ends[i])
-    return in_cds
+    return [{"pos": p, "ref": r, "alt": a} for p, r, a in snv]
 
 
 # --------------------------------------------------------------------------------------
@@ -887,7 +846,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
                              % (", ".join(unknown), cell_labels, ", ".join(sorted(populations))))
 
     # ---- somatic candidates (priority 3) -----------------------------------------------
-    som = {"coding": [], "noncoding": []}
+    som = []
     if no_somatic:
         src["somatic"] = "none (--no-somatic)"
     elif need_som:
@@ -898,17 +857,13 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
         keys = set()
         for path in somatic_database:
             keys |= db_keys(path, chrom, free_pos, snv_only=True)
-        in_cds = cds_classifier(ann, chrom)
-        for c in free:
-            if (c["pos"], c["ref"], c["alt"]) in keys:
-                som["coding" if in_cds(c["pos"]) else "noncoding"].append(
-                    {"pos": c["pos"], "ref": c["ref"], "alt": c["alt"]})
+        som = [{"pos": c["pos"], "ref": c["ref"], "alt": c["alt"]} for c in free
+               if (c["pos"], c["ref"], c["alt"]) in keys]
         src["somatic"] = "variant calls in the somatic mutation database (%s)" % ", ".join(
             os.path.basename(p) for p in somatic_database)
     else:
-        for s in user_somatic(somatic, chrom, ann):
-            if s["pos"] not in germline_pos and s["pos"] not in edit_pos:
-                som[s["class"]].append(s)
+        som = [s for s in user_somatic(somatic, chrom)
+               if s["pos"] not in germline_pos and s["pos"] not in edit_pos]
         src["somatic"] = "your file %s" % somatic
 
     # ---- check REF bases against the genome ---------------------------------------------
@@ -926,14 +881,13 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
     snp_sites = ref_ok(snp_sites, "SNP")
     indel_sites = ref_ok(indel_sites, "indel")
     edit_sites = ref_ok(edit_sites, "RNA editing")
-    som = {k: ref_ok(v, "somatic") for k, v in som.items()}
+    som = ref_ok(som, "somatic")
 
     # ---- write ---------------------------------------------------------------------------
     files = {"snps": os.path.join(vdir, "snps.vcf.gz"),
              "indels": os.path.join(vdir, "indels.vcf.gz"),
              "editing": os.path.join(vdir, "rna_editing_sites.tsv"),
-             "somatic_coding": os.path.join(vdir, "somatic_candidates_coding.vcf.gz"),
-             "somatic_noncoding": os.path.join(vdir, "somatic_candidates_noncoding.vcf.gz")}
+             "somatic": os.path.join(vdir, "somatic_candidates.vcf.gz")}
     write_germline_vcf(snp_sites, chrom, chrom_len, files["snps"])
     write_germline_vcf(indel_sites, chrom, chrom_len, files["indels"])
     write_editing_table(edit_sites, chrom, files["editing"])
@@ -944,13 +898,11 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
         pd.DataFrame([{"Region": chrom, "Position": s["pos"], "Strand": s["strand"],
                        "cell_population": s["population"]} for s in assigned]).to_csv(
             pop_file, sep="\t", index=False)
-    write_somatic_vcf(som["coding"], chrom, files["somatic_coding"])
-    write_somatic_vcf(som["noncoding"], chrom, files["somatic_noncoding"])
+    write_somatic_vcf(som, chrom, files["somatic"])
 
     counts = {"germline SNPs": len(snp_sites), "germline indels": len(indel_sites),
               "RNA editing sites": len(edit_sites),
-              "somatic candidates (coding)": len(som["coding"]),
-              "somatic candidates (noncoding)": len(som["noncoding"])}
+              "somatic mutation candidates": len(som)}
     lvl = [s["level"] for s in edit_sites]
     outside = sum(1 for v in lvl if v < 0.01 or v > 0.99)
     manifest = {
@@ -961,8 +913,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
         "genome_sizes": rel(sizes, outdir), "read_length": int(read_len),
         "snps": rel(files["snps"], outdir), "indels": rel(files["indels"], outdir),
         "editing": rel(files["editing"], outdir),
-        "somatic_coding": rel(files["somatic_coding"], outdir),
-        "somatic_noncoding": rel(files["somatic_noncoding"], outdir),
+        "somatic": rel(files["somatic"], outdir),
         "simulate_somatic": not no_somatic,
         "cell_labels": "cell_labels.txt" if populations else None,
         "cell_populations": populations,
@@ -977,10 +928,8 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
              "  %-32s %8d   %s" % ("germline SNPs", counts["germline SNPs"], src["snps"]),
              "  %-32s %8d   %s" % ("germline indels", counts["germline indels"], src["indels"]),
              "  %-32s %8d   %s" % ("RNA editing sites", counts["RNA editing sites"], src["editing"]),
-             "  %-32s %8d   %s" % ("somatic candidates (coding)",
-                                   counts["somatic candidates (coding)"], src["somatic"]),
-             "  %-32s %8d" % ("somatic candidates (noncoding)",
-                              counts["somatic candidates (noncoding)"]), ""]
+             "  %-32s %8d   %s" % ("somatic mutation candidates",
+                                   counts["somatic mutation candidates"], src["somatic"]), ""]
     if assigned:
         lines.append("  %d RNA editing site(s) are specific to one cell population (from your editing "
                      "file); the others are edited in every cell." % len(assigned))

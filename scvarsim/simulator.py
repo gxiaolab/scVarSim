@@ -1642,11 +1642,11 @@ def check_error_profile(path, read_len, out_path):
 
 def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
         snp_vcf, indel_vcf, editing_table,
-        somatic_coding_vcf, somatic_noncoding_vcf, allelic_ratio_rds,
+        somatic_vcf, allelic_ratio_rds,
         outdir, tools, sample_name="sample", replicate=1, read_len=READ_LEN_20261110,
         n_cores=8, cts_fraction=0.0, somatic=True, error_profile=None,
         cell_labels=None, editing_populations=None,
-        somatic_coding=N_SOMATIC_CODING, somatic_noncoding=N_SOMATIC_NONCODING,
+        somatic_mutations=N_SOMATIC_CODING + N_SOMATIC_NONCODING,
         somatic_min_alt_reads=PHYLO_REQUIRE_ALT_READS, clone_beta=PHYLO_BETA,
         clone_alpha=PHYLO_DIRICHLET_ALPHA, clone_leaves_min=PHYLO_LEAVES_MIN,
         clone_leaves_max=PHYLO_LEAVES_MAX, clone_leaves_scale=PHYLO_LEAVES_SCALE):
@@ -1660,8 +1660,13 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     editing_populations: optional table (Region, Position, Strand, cell_population) of RNA
     editing sites to make specific to one cell population; replaces the random choice of
     cts_fraction.
-    somatic_* / clone_*: parameters of the somatic clonal model; the defaults are the values
-    used for the 20261110 data.
+    somatic_vcf / somatic_mutations: the somatic candidate sites form ONE pool from which up to
+    somatic_mutations sites are drawn (default 400 = the 200 coding + 200 noncoding of the
+    20261110 data, which drew from two pools). The pool is passed in the driver's noncoding
+    slot with an empty coding pool, and the screened candidate pool is doubled so the same
+    total number of candidates (40,000) is screened as with two pools.
+    somatic_min_alt_reads / clone_*: parameters of the somatic clonal model; the defaults are
+    the values used for the 20261110 data.
     """
     # ---- the driver's "User Input" block, now parameters ----------------------------------
     chr = chrom
@@ -1671,8 +1676,9 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     SOMATIC_SEED = 2026 + REP_SEED_OFFSET
     ASE_SEED = 2023 + REP_SEED_OFFSET
     CTS_FRACTION = float(cts_fraction)
-    N_SOMATIC_CODING = int(somatic_coding)
-    N_SOMATIC_NONCODING = int(somatic_noncoding)
+    N_SOMATIC_CODING = 0                              # one pool (see the docstring)
+    N_SOMATIC_NONCODING = int(somatic_mutations)
+    candidate_pool = 2 * PHYLO_CANDIDATE_POOL         # per_class = candidate_pool // 2
     PHYLO_REQUIRE_ALT_READS = int(somatic_min_alt_reads)
     PHYLO_BETA = float(clone_beta)
     PHYLO_DIRICHLET_ALPHA = float(clone_alpha)
@@ -1696,8 +1702,8 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     INPUT_SNP_site = os.path.abspath(snp_vcf)
     INPUT_INDEL_site = os.path.abspath(indel_vcf)
     ALLELIC_RATIO_RDS = os.path.abspath(allelic_ratio_rds)
-    COSMIC_CODING_VCF = os.path.abspath(somatic_coding_vcf)
-    COSMIC_NONCODING_VCF = os.path.abspath(somatic_noncoding_vcf)
+    COSMIC_CODING_VCF = os.path.join(os.path.abspath(outdir), "_empty_coding_pool.vcf")
+    COSMIC_NONCODING_VCF = os.path.abspath(somatic_vcf)
 
     print("[scEditSim] chromosome=%s replicate=%d  somatic model=%s  seeds: CTS=%d SOMATIC=%d ASE=%d"
           % (chr, rep, SOMATIC_MODEL if SOMATIC_CLONAL else "unstructured",
@@ -1712,6 +1718,8 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     else:
         for _stale in glob.glob(outdirectory + "/*.read.bed") + glob.glob(outdirectory + "/*.read.bed12"):
             os.remove(_stale)
+    with open(COSMIC_CODING_VCF, "w") as _fh:              # one somatic pool: empty coding slot
+        _fh.write("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
     _cwd = os.getcwd()
     os.chdir(outdirectory)
     try:
@@ -1774,7 +1782,7 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
                         COSMIC_CODING_VCF, COSMIC_NONCODING_VCF, chr,
                         n_coding=N_SOMATIC_CODING, n_noncoding=N_SOMATIC_NONCODING,
                         min_site_reads=PHYLO_MIN_SITE_READS, require_alt_reads=PHYLO_REQUIRE_ALT_READS,
-                        candidate_pool=PHYLO_CANDIDATE_POOL, n_leaves=PHYLO_N_LEAVES,
+                        candidate_pool=candidate_pool, n_leaves=PHYLO_N_LEAVES,
                         per_celltype=PHYLO_PER_CELLTYPE, leaves_scale=PHYLO_LEAVES_SCALE,
                         leaves_min=PHYLO_LEAVES_MIN, leaves_max=PHYLO_LEAVES_MAX,
                         beta=PHYLO_BETA, dirichlet_alpha=PHYLO_DIRICHLET_ALPHA,

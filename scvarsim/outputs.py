@@ -1,5 +1,6 @@
 """Collect the simulator's results into a tidy output folder."""
 import os
+import re
 import shutil
 import subprocess
 
@@ -268,10 +269,15 @@ def organize(work, out, name, threads=4, keep_work=False):
             df = pd.read_csv(w(src), sep="\t", dtype=str, keep_default_na=False)
             df.columns = [c.replace("celltype_tree", "cell_population")
                           .replace("celltype", "cell_population") for c in df.columns]
+            if dst == "somatic_mutations.tsv":
+                df = df.drop(columns=["class"], errors="ignore")    # one candidate pool
             df.to_csv(t(dst), sep="\t", index=False)
     write_germline_vcf(t("germline_snps.tsv"), t("germline_indels.tsv"), t("germline_variants.vcf"))
-    for src, dst in (("somatic_mutations.vcf", "somatic_mutations.vcf"),
-                     ("feature_allelic_ratios.txt", "allelic_ratios.tsv"),
+    if os.path.exists(w("somatic_mutations.vcf")):                  # one candidate pool
+        with open(w("somatic_mutations.vcf")) as fi, open(t("somatic_mutations.vcf"), "w") as fo:
+            for line in fi:
+                fo.write(line if line.startswith("#") else re.sub(r"CLASS=[^;\t]*;", "", line))
+    for src, dst in (("feature_allelic_ratios.txt", "allelic_ratios.tsv"),
                      ("Real.error_rate_by_read_position.txt", "sequencing_error_rates.txt")):
         if os.path.exists(w(src)):
             shutil.copy(w(src), t(dst))

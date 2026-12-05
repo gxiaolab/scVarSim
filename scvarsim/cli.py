@@ -42,7 +42,7 @@ def cmd_simulate(a):
         sys.exit("scvarsim simulate: allele-specific expression pool not found (%s). Give "
                  "--allelic-ratios (e.g. scvarsim_resources/allelic_ratio_all_pooled.rds)."
                  % pool)
-    n_som = _count_records(p("somatic_coding")) + _count_records(p("somatic_noncoding"))
+    n_som = _count_records(p("somatic"))
     labels = p("cell_labels") if m.get("cell_labels") else None
     pops = p("editing_cell_populations") if m.get("editing_cell_populations") else None
     if pops and a.cts_fraction > 0:
@@ -57,7 +57,7 @@ def cmd_simulate(a):
     from .tools import find_tools
     from . import simulator
     from .outputs import organize
-    if a.somatic_coding < 0 or a.somatic_noncoding < 0 or a.somatic_min_alt_reads < 0:
+    if a.somatic_mutations < 0 or a.somatic_min_alt_reads < 0:
         sys.exit("scvarsim simulate: somatic mutation numbers must be >= 0")
     if a.clone_beta <= -2 or a.clone_alpha <= 0:
         sys.exit("scvarsim simulate: --clone-beta must be > -2 and --clone-alpha > 0")
@@ -84,13 +84,12 @@ def cmd_simulate(a):
     simulator.run(bam=p("bam"), barcodes=p("barcodes"), reference=p("reference"),
                   annotation=p("annotation"), genome_sizes=p("genome_sizes"), chrom=m["chrom"],
                   snp_vcf=p("snps"), indel_vcf=p("indels"), editing_table=p("editing"),
-                  somatic_coding_vcf=p("somatic_coding"),
-                  somatic_noncoding_vcf=p("somatic_noncoding"), allelic_ratio_rds=pool,
+                  somatic_vcf=p("somatic"), allelic_ratio_rds=pool,
                   outdir=work, tools=tools, sample_name=m["sample_name"],
                   replicate=a.replicate, read_len=m["read_length"], n_cores=a.threads,
                   cts_fraction=a.cts_fraction, somatic=somatic, error_profile=profile,
                   cell_labels=labels, editing_populations=pops,
-                  somatic_coding=a.somatic_coding, somatic_noncoding=a.somatic_noncoding,
+                  somatic_mutations=a.somatic_mutations,
                   somatic_min_alt_reads=a.somatic_min_alt_reads, clone_beta=a.clone_beta,
                   clone_alpha=a.clone_alpha, clone_leaves_min=a.clone_leaves[0],
                   clone_leaves_max=a.clone_leaves[1], clone_leaves_scale=a.clone_leaves_scale)
@@ -135,8 +134,7 @@ def main(argv=None):
                    help="known RNA editing sites, e.g. DARNED: table with columns chrom, "
                         "coordinate, strand, inchr, inrna (DARNED format)")
     d.add_argument("--somatic-database", nargs="+", metavar="VCF",
-                   help="known somatic mutations, e.g. the COSMIC VCF files: one or more VCF files; "
-                        "sites in annotated coding sequences form the coding pool")
+                   help="known somatic mutations, e.g. the COSMIC VCF files: one or more VCF files")
     u = pp.add_argument_group("your own lists (each replaces one class)")
     u.add_argument("--snps", help="germline SNPs (VCF or TSV)")
     u.add_argument("--indels", help="germline indels (VCF or TSV)")
@@ -168,10 +166,9 @@ def main(argv=None):
     ps.add_argument("--allelic-ratios", help="allelic-ratio distribution to use instead of the one "
                                           "given to prepare (.rds numeric vector)")
     sm = ps.add_argument_group("somatic mutation model")
-    sm.add_argument("--somatic-coding", type=int, default=200,
-                    help="coding somatic mutations per chromosome")
-    sm.add_argument("--somatic-noncoding", type=int, default=200,
-                    help="non-coding somatic mutations per chromosome")
+    sm.add_argument("--somatic-mutations", type=int, default=400,
+                    help="maximum number of somatic mutations per chromosome, drawn uniformly "
+                         "from the expressed candidate sites")
     sm.add_argument("--somatic-min-alt-reads", type=int, default=1,
                     help="minimum alternative-allele reads from the carrier cells of each mutation "
                          "(0: no requirement)")

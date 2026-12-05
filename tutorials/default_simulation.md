@@ -114,8 +114,7 @@ On completion, `scvarsim prepare` reports the number of events in each class:
   germline SNPs                         187   variant calls in the genetic-variant database (...)
   germline indels                         4   variant calls in the genetic-variant database (...)
   RNA editing sites                     127   database sites with >= 3 reference and >= 3 edited reads (...)
-  somatic candidates (coding)             0   variant calls in the somatic mutation database (...)
-  somatic candidates (noncoding)          2
+  somatic mutation candidates             2   variant calls in the somatic mutation database (...)
 ```
 
 Editing sites with an estimated editing level outside 0.01–0.99 are excluded from the
@@ -151,7 +150,7 @@ same format:
 | `--allelic-ratios` | empirical distribution of allelic expression ratios; one ratio is sampled per gene or intergene | R data file (`.rds`) containing a numeric vector, or a text file with one ratio (0–1) per line |
 | `--genetic-variants-database` | known germline variants (dbSNP in the example) | bgzip-compressed, tabix-indexed VCF file |
 | `--rna-editing-database` | known RNA editing sites (DARNED in the example) | table with the columns `chrom`, `coordinate`, `strand`, `inchr` and `inrna` (DARNED format: bases on the transcribed strand, `I` for inosine) |
-| `--somatic-database` | known somatic mutations (COSMIC in the example) | one or more VCF files (plain or bgzip-compressed); sites within annotated coding sequences (CDS) form the coding pool and all other sites the non-coding pool |
+| `--somatic-database` | known somatic mutations (COSMIC in the example) | one or more VCF files (plain or bgzip-compressed) |
 
 `--allelic-ratios` is always required; the genetic-variant, RNA editing and somatic mutation
 databases are required only for the event classes that are inferred from the input BAM file
@@ -187,8 +186,7 @@ parameters can be changed:
 | `--cts-fraction` *f* | `0` | fraction of RNA editing sites designated as cell-population-specific, each assigned to a randomly selected population | `cell_population` column of `truth/rna_editing_sites.tsv`; edited reads |
 | `--error-profile` *file* | estimated from the input BAM | position-specific substitution profile in the format written by fgbio `ErrorRateByReadPosition` (columns `position`, `error_rate` and the twelve substitution rates `a_to_c_error_rate` to `t_to_g_error_rate`); profiles of previous simulations (`truth/sequencing_error_rates.txt`) can be reused | sequencing errors in `reads/`; `truth/sequencing_error_rates.txt` |
 | `--allelic-ratios` *file* | file given to `scvarsim prepare` | distribution from which the allelic expression ratio of each gene and intergene is sampled | `truth/allelic_ratios.tsv`; allelic balance of reads |
-| `--somatic-coding` *n* | `200` | maximum number of coding somatic mutations per chromosome | `truth/somatic_mutations.tsv` |
-| `--somatic-noncoding` *n* | `200` | maximum number of non-coding somatic mutations per chromosome | `truth/somatic_mutations.tsv` |
+| `--somatic-mutations` *n* | `400` | maximum number of somatic mutations per chromosome, sampled uniformly from the candidate sites that are expressed in the simulated data | `truth/somatic_mutations.tsv` |
 | `--somatic-min-alt-reads` *n* | `1` | minimum number of alternative-allele reads from the carrier cells of each somatic mutation; `0` admits mutations not represented in the reads | `truth/somatic_mutations.tsv` |
 | `--clone-beta` *β* | `0` | Aldous beta-splitting parameter of the clonal phylogenies: `0`, Yule model; `-1.5`, PDA model; larger values, more balanced trees | `truth/clone_tree.tsv` |
 | `--clone-alpha` *α* | `1` | concentration of the symmetric Dirichlet distribution of clone proportions; smaller values give more unequal clone sizes | `truth/cell_clones.tsv` |
@@ -292,6 +290,6 @@ tables (`0`, `1` or `both`).
 | message or question | explanation |
 |:---|:---|
 | `cannot find …` | the conda environment is not active; run `conda activate scvarsim` and `scvarsim check` |
-| `WARNING: … quota(s) could not be filled` | reported when fewer somatic candidate sites are expressed than the 200 coding and 200 non-coding mutations simulated per chromosome; all available sites are used |
+| `WARNING: … quota(s) could not be filled` | reported when fewer somatic candidate sites are expressed than the number of somatic mutations to be simulated (`--somatic-mutations`); all available sites are used |
 | Intermediate files | deleted on completion; `--keep-work` retains them in `example_output/work/` (approximately 100 GB per chromosome) |
 | Computational resources | Stages 1 and 2 are run once per chromosome, for example as separate cluster jobs. The GM12878 simulations of chromosomes 1, 2, 3 and 19 required 16 CPU cores, 260–300 GB of memory and 4–10 h per chromosome |
