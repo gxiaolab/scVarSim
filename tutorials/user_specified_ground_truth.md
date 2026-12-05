@@ -142,7 +142,7 @@ scvarsim simulate --inputs user_inputs --out user_output --threads 4
 ## Output
 
 The output files are described in the
-[default tutorial](default_simulation.md#stage-3-output-and-benchmarking). The cell population
+[default tutorial](default_simulation.md#output). The cell population
 of each simulated cell is listed in `cells.tsv`, and the population of each
 cell-population-specific editing site in the `cell_population` column of
 `truth/rna_editing_sites.tsv` (`all` for ubiquitous sites). Cell-level read counts in

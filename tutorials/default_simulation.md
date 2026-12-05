@@ -2,19 +2,18 @@
 
 This tutorial describes a complete simulation with scVarSim using the default settings: the
 inference of ground-truth events from a BAM file, the generation of synthetic reads and the
-use of the ground-truth annotations for benchmarking. Installation is described in the
+output files. Installation is described in the
 [README](../README.md#installation); commands are run from the directory into which the data
 are downloaded. The specification of ground-truth events by the user is described in the
 [user-specified ground truth tutorial](user_specified_ground_truth.md).
 
 The input is a BAM file of 10x Genomics Chromium 3′ scRNA-seq data together with the
-reference genome to which it was aligned. A simulation comprises three stages:
+reference genome to which it was aligned. A simulation comprises two stages:
 
 | stage | command | output |
 |:---|:---|:---|
 | 1. Preprocessing and inference of ground-truth events | `scvarsim prepare` | filtered reads and the SNPs, indels, RNA editing sites and somatic mutation candidates to be simulated |
-| 2. Simulation | `scvarsim simulate` | synthetic FASTQ files and ground-truth annotations |
-| 3. Benchmarking | user-supplied tools | alignment of the synthetic reads, detection of variants or editing sites, and comparison with the ground truth |
+| 2. Simulation | `scvarsim simulate` | synthetic FASTQ files, UMI count matrices and ground-truth annotations |
 
 Simulations are performed per chromosome. The example dataset is simulated in approximately
 5 min on four CPU cores; a complete chromosome requires several hours on a compute node (see
@@ -25,7 +24,7 @@ Simulations are performed per chromosome. The example dataset is simulated in ap
 1. [Example data](#example-data)
 2. [Stage 1: Preprocessing and inference of ground-truth events](#stage-1-preprocessing-and-inference-of-ground-truth-events)
 3. [Stage 2: Simulation](#stage-2-simulation)
-4. [Stage 3: Output and benchmarking](#stage-3-output-and-benchmarking)
+4. [Output](#output)
 5. [Troubleshooting](#troubleshooting)
 
 ## Example data
@@ -45,23 +44,10 @@ tar -xzf scvarsim_example.tar.gz
 The example dataset comprises 10x Genomics Chromium 3′ v2 scRNA-seq reads of the human
 lymphoblastoid cell line GM12878 (Osorio et al., 2019; 7,238 cells), restricted to a 1-Mb
 region of chromosome 19 (45.0–46.0 Mb), together with the corresponding GRCh38 sequence,
-GENCODE v42 annotation and dbSNP (build 151) common variants.
-
-Somatic mutation candidates are drawn from a database of known somatic mutations. The
-example uses the COSMIC catalog (Tate et al., 2019), which cannot be redistributed. After
-registration (free for academic use), download the following GRCh38 files and extract them
-into a directory named `cosmic`:
-
-- Genome Screens Mutant VCF (normalized): <https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal>
-- Non Coding Variants VCF (normalized): <https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal>
-
-```bash
-mkdir cosmic
-for f in Cosmic_*_VcfNormal_*_GRCh38.tar; do tar -xf "$f" -C cosmic; done
-ls cosmic/*.vcf.gz      # Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz, Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz
-```
-
-Later COSMIC releases can be used in the same way.
+GENCODE v42 annotation and dbSNP (build 151) common variants, and a demonstration somatic
+mutation database (`somatic_database_demo_chr19_example.vcf.gz`). The demonstration database
+lists seven single-nucleotide variant calls of the example dataset; it serves to illustrate
+the workflow and is not a catalog of somatic mutations.
 
 ## Stage 1: Preprocessing and inference of ground-truth events
 
@@ -75,8 +61,7 @@ scvarsim prepare \
   --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
   --genetic-variants-database scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
   --rna-editing-database      scvarsim_resources/DARNED_hg38.txt.gz \
-  --somatic-database          cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
-                              cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
+  --somatic-database          scvarsim_example/somatic_database_demo_chr19_example.vcf.gz \
   --out                       example_inputs \
   --threads                   4
 ```
@@ -95,8 +80,8 @@ scvarsim prepare \
    (minimum mapping and base quality 20) and retained if supported by at least three reads
    carrying the reference allele and three reads carrying the edited allele.
 3. **Assignment to event classes.** Candidates are matched to the reference databases by
-   genomic position and reference and alternative alleles (dbSNP, DARNED and COSMIC in the
-   example):
+   genomic position and reference and alternative alleles (dbSNP, DARNED and the
+   demonstration somatic mutation database in the example):
 
 | event class | candidates | inclusion criterion |
 |:---|:---|:---|
@@ -104,8 +89,9 @@ scvarsim prepare \
 | RNA editing site | positions of the RNA editing database (`--rna-editing-database`) with ≥ 3 reference-allele and ≥ 3 edited-allele reads | ≥ 3 reads from the annotated (transcribed) strand, the only reads that can be edited |
 | Somatic mutation | variant calls | listed in the somatic mutation database (`--somatic-database`) |
 
-The event classes are mutually exclusive and are assigned hierarchically: positions of germline variants are excluded from the RNA editing and
-somatic sets, and positions of RNA editing sites are excluded from the somatic set.
+The event classes are mutually exclusive and are assigned hierarchically: positions of
+germline variants are excluded from the RNA editing and somatic sets, and positions of RNA
+editing sites are excluded from the somatic set.
 
 On completion, `scvarsim prepare` reports the number of events in each class:
 
@@ -114,13 +100,11 @@ On completion, `scvarsim prepare` reports the number of events in each class:
   germline SNPs                         187   variant calls in the genetic-variant database (...)
   germline indels                         4   variant calls in the genetic-variant database (...)
   RNA editing sites                     127   database sites with >= 3 reference and >= 3 edited reads (...)
-  somatic mutation candidates             2   variant calls in the somatic mutation database (...)
+  somatic mutation candidates             7   variant calls in the somatic mutation database (...)
 ```
 
 Editing sites with an estimated editing level outside 0.01–0.99 are excluded from the
-simulation. Because GM12878 is a non-malignant cell line, few variant calls match COSMIC;
-somatic mutations can instead be specified by the user, as described in the
-[user-specified ground truth tutorial](user_specified_ground_truth.md).
+simulation.
 
 ### Input data
 
@@ -150,13 +134,13 @@ same format:
 | `--allelic-ratios` | empirical distribution of allelic expression ratios; one ratio is sampled per gene or intergene | R data file (`.rds`) containing a numeric vector, or a text file with one ratio (0–1) per line |
 | `--genetic-variants-database` | known germline variants (dbSNP in the example) | bgzip-compressed, tabix-indexed VCF file |
 | `--rna-editing-database` | known RNA editing sites (DARNED in the example) | table with the columns `chrom`, `coordinate`, `strand`, `inchr` and `inrna` (DARNED format: bases on the transcribed strand, `I` for inosine) |
-| `--somatic-database` | known somatic mutations (COSMIC in the example) | one or more VCF files (plain or bgzip-compressed) |
+| `--somatic-database` | known somatic mutations (demonstration database in the example) | one or more VCF files (plain or bgzip-compressed) |
 
 `--allelic-ratios` is always required; the genetic-variant, RNA editing and somatic mutation
 databases are required only for the event classes that are inferred from the input BAM file
-and not specified by the user.
-Other databases, such as REDIportal for RNA editing, can be used after conversion to these
-formats.
+and not specified by the user. Other databases, such as REDIportal for RNA editing, can be
+used after conversion to these formats, and catalogs of somatic mutations, such as COSMIC
+(Tate et al., 2019), can be supplied to `--somatic-database` as VCF files.
 
 ## Stage 2: Simulation
 
@@ -195,7 +179,7 @@ parameters can be changed:
 | `--threads` *n* | `4` | number of CPU cores | — |
 | `--keep-work` | off | retains the intermediate files in `work/` | `work/` |
 
-## Stage 3: Output and benchmarking
+## Output
 
 **`reads/`**: synthetic reads, named according to the Cell Ranger convention
 
@@ -240,50 +224,6 @@ support, for example `alt_reads > 0` or `edited_reads > 0`.
 editing site and somatic mutation, and for each cell with at least one covering read, the
 number of reads carrying the alternative (or edited) allele, the total number of covering
 reads and their ratio (the allelic ratio, or the cell-level editing level).
-
-### Alignment
-
-Synthetic reads can be aligned as 10x Genomics data, for example with STARsolo (`index/`
-denotes a STAR index of the reference genome). Because synthetic cell barcodes are generated
-at random, the list of synthetic barcodes is supplied as the barcode whitelist:
-
-```bash
-tail -n +2 example_output/cells.tsv | cut -f1 > sim_barcodes.txt
-STAR --runThreadN 4 --genomeDir index/ \
-     --readFilesIn example_output/reads/*_R2_001.fastq.gz example_output/reads/*_R1_001.fastq.gz \
-     --readFilesCommand zcat --soloType CB_UMI_Simple --soloCBwhitelist sim_barcodes.txt \
-     --soloCBstart 1 --soloCBlen 16 --soloUMIstart 17 --soloUMIlen 10 \
-     --outSAMattributes NH HI nM AS CR UR CB UB --outSAMtype BAM SortedByCoordinate
-```
-
-### Evaluation
-
-Germline SNP and indel calls (a bgzip-compressed, indexed VCF file) can be compared with the
-ground truth by exact matching of position and alleles:
-
-```bash
-bcftools isec -c none -p isec my_calls.vcf.gz example_output/truth/germline_variants.vcf.gz
-# isec/0000.vcf: false positives;  isec/0001.vcf: missed variants;  isec/0002.vcf: true positives
-```
-
-RNA editing calls (or somatic mutation calls, using `somatic_mutations.tsv`) can be
-evaluated as follows:
-
-```python
-import pandas as pd
-truth = pd.read_csv("example_output/truth/rna_editing_sites.tsv", sep="\t")
-truth = truth[truth.edited_reads > 0]
-calls = pd.read_csv("my_editing_calls.tsv", sep="\t")          # needs columns chrom, pos
-t, c = set(zip(truth.chrom, truth.pos)), set(zip(calls.chrom, calls.pos))
-tp = len(t & c)
-print("precision %.3f  recall %.3f" % (tp / len(c), tp / len(t)))
-```
-
-For cell-level evaluation of somatic mutation calls, the (mutation, cell) pairs reported by a
-caller can be compared with `somatic_carrier_cells.tsv`; cell populations are listed in
-`cells.tsv`, and the clonal structure in `clone_tree.tsv` and `cell_clones.tsv`. Ground-truth
-haplotypes for the evaluation of phasing are given in the `haplotype` column of the germline
-tables (`0`, `1` or `both`).
 
 ## Troubleshooting
 

@@ -54,18 +54,6 @@ tar -xzf scvarsim_resources.tar.gz
 tar -xzf scvarsim_example.tar.gz
 ```
 
-Somatic mutation candidates are drawn from a database of known somatic mutations; the
-example uses the COSMIC catalog (Tate et al., 2019), which cannot be redistributed. After
-registration (free for academic use), download the GRCh38 files [Genome Screens Mutant VCF (normalized)](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal)
-and [Non Coding Variants VCF (normalized)](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal)
-and extract them into a directory named `cosmic`:
-
-```bash
-mkdir cosmic
-for f in Cosmic_*_VcfNormal_*_GRCh38.tar; do tar -xf "$f" -C cosmic; done
-ls cosmic/*.vcf.gz      # Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz, Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz
-```
-
 Ground-truth events are inferred from the input BAM file with `scvarsim prepare`:
 
 ```bash
@@ -78,8 +66,7 @@ scvarsim prepare \
   --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
   --genetic-variants-database scvarsim_example/dbsnp_b151_common_chr19_example.vcf.gz \
   --rna-editing-database      scvarsim_resources/DARNED_hg38.txt.gz \
-  --somatic-database          cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
-                              cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
+  --somatic-database          scvarsim_example/somatic_database_demo_chr19_example.vcf.gz \
   --out                       example_inputs \
   --threads                   4
 ```
@@ -90,18 +77,16 @@ Synthetic reads and ground-truth annotations are then generated with `scvarsim s
 scvarsim simulate --inputs example_inputs --out example_output --threads 4
 ```
 
-Any VCF file of known somatic mutations can be given to `--somatic-database`; without one,
-the option is replaced by `--no-somatic`. The output directory contains the synthetic FASTQ
-files (`reads/`), the synthetic UMI count matrices (`expression/`) and the ground-truth
-annotations (`truth/`), which are described in
-the [tutorial](tutorials/default_simulation.md#stage-3-output-and-benchmarking).
+The output directory contains the synthetic FASTQ files (`reads/`), the synthetic UMI count
+matrices (`expression/`) and the ground-truth annotations (`truth/`), which are described in
+the [tutorial](tutorials/default_simulation.md#output).
 
 ## Tutorials
 
 The tutorials demonstrate the applications of **scVarSim**:
 
 - [Simulation with default settings](tutorials/default_simulation.md): inference of
-  ground-truth events from a BAM file, simulation parameters, output files and benchmarking.
+  ground-truth events from a BAM file, simulation parameters and output files.
 - [Simulation with user-specified ground truth](tutorials/user_specified_ground_truth.md):
   user-specified germline SNPs and indels, RNA editing sites (including
   cell-population-specific editing), somatic mutations and cell-population labels.
@@ -122,5 +107,4 @@ Any questions or suggestions on **scVarSim** are welcome. Please report them on
   with gene correlations captured. *Genome Biology* **22**, 163 (2021).
 - Resource files: DARNED (Kiran, A. & Baranov, P. V., *Bioinformatics*, 2010) and the
   allelic-ratio distribution of King et al. (2026). The example dataset uses GM12878 data
-  from Osorio et al. (2019; GEO GSM3596321) and dbSNP build 151; COSMIC (Tate et al., 2019) is
-  obtained by the user.
+  from Osorio et al. (2019; GEO GSM3596321) and dbSNP build 151.

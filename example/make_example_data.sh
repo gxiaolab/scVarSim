@@ -42,5 +42,36 @@ tabix -p vcf "$EX/dbsnp_b151_common_chr19_example.vcf.gz"
 gzip -c "$DARNED_HG38" > "$RS/DARNED_hg38.txt.gz"
 cp "$ASE_POOL" "$RS/allelic_ratio_all_pooled.rds"
 
+# demonstration somatic mutation database: single-nucleotide variant calls of the example that
+# scvarsim prepare does not assign to germline variants or RNA editing sites, excluding A>G and
+# T>C substitutions (potential A-to-I editing) and calls within 100 bp of another such call
+COMMON=(--bam "$EX/GM12878_chr19_example.bam" --barcodes "$EX/barcodes.tsv.gz" --ref "$EX/chr19.fa"
+        --annotation "$EX/gencode.v42.basic.chr19_example.gff3.gz" --chrom chr19
+        --allelic-ratios "$RS/allelic_ratio_all_pooled.rds"
+        --genetic-variants-database "$EX/dbsnp_b151_common_chr19_example.vcf.gz"
+        --rna-editing-database "$RS/DARNED_hg38.txt.gz" --threads 4)
+scvarsim prepare "${COMMON[@]}" --no-somatic --out demo_calls
+bcftools view -v snps demo_calls/bcftools_calls.vcf.gz -Oz -o all_snv_calls.vcf.gz
+scvarsim prepare "${COMMON[@]}" --somatic-database all_snv_calls.vcf.gz --out demo_unassigned
+python3 - demo_unassigned/variants/somatic_candidates.vcf.gz "$EX/somatic_database_demo_chr19_example.vcf" <<'PYEOF'
+import gzip, sys
+recs = [l.rstrip("\n").split("\t") for l in gzip.open(sys.argv[1], "rt") if not l.startswith("#")]
+pos = sorted(int(r[1]) for r in recs)
+clustered = lambda p: any(q != p and abs(q - p) <= 100 for q in pos)
+keep = [r for r in recs if (r[3], r[4]) not in (("A", "G"), ("T", "C")) and not clustered(int(r[1]))]
+with open(sys.argv[2], "w") as fh:
+    fh.write("##fileformat=VCFv4.2\n##source=scVarSim example data: demonstration somatic mutation "
+             "database for the example region. It lists single-nucleotide variant calls of the "
+             "example BAM file that are not assigned to germline variants (dbSNP) or RNA editing "
+             "sites, excluding A>G and T>C substitutions (potential A-to-I RNA editing) and calls "
+             "within 100 bp of another such call. It illustrates the workflow and is not a catalog "
+             "of somatic mutations.\n##contig=<ID=chr19,length=58617616>\n"
+             "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+    for r in sorted(keep, key=lambda r: int(r[1])):
+        fh.write("chr19\t%s\t.\t%s\t%s\t.\t.\t.\n" % (r[1], r[3], r[4]))
+PYEOF
+bgzip -f "$EX/somatic_database_demo_chr19_example.vcf"
+tabix -f -p vcf "$EX/somatic_database_demo_chr19_example.vcf.gz"
+
 tar -czf scvarsim_example.tar.gz "$EX"
 tar -czf scvarsim_resources.tar.gz "$RS"
