@@ -102,17 +102,3 @@ The tutorials demonstrate the applications of **scVarSim**:
 Any questions or suggestions on **scVarSim** are welcome. Please report them on
 [issues](https://github.com/gxiaolab/scVarSim/issues), or contact Weijian Wang
 ([weijianwang@ucla.edu](mailto:weijianwang@ucla.edu)).
-
-## Related Manuscripts
-
-- **scVarSim** is described in the manuscript *scVarSim enables nucleotide-resolution
-  simulation of single-cell transcriptomes*, which is in preparation.
-- Reads are simulated with **scReadSim** (Yan, G., Song, D. & Li, J. J. scReadSim: a
-  single-cell RNA-seq and ATAC-seq read simulator. *Nature Communications* **14**, 7482, 2023).
-- UMI counts are simulated with **scDesign2** (Sun, T., Song, D., Li, W. V. & Li, J. J.
-  scDesign2: a transparent simulator that generates high-fidelity single-cell gene expression
-  count data with gene correlations captured. *Genome Biology* **22**, 163, 2021).
-- The resource files comprise the DARNED database (Kiran, A. & Baranov, P. V.,
-  *Bioinformatics*, 2010) and the allelic-ratio distribution of King et al. (2026). The
-  example dataset uses GM12878 data from Osorio et al. (2019; GEO GSM3596321) and dbSNP
-  build 151.
