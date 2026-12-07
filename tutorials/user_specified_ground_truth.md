@@ -26,7 +26,8 @@ are 1-based, column names are case-insensitive, and only records on the chromoso
 
 ### Germline SNPs and indels (`--snps`, `--indels`)
 
-Templates `my_snps.tsv` and `my_indels.vcf`; a table or a VCF file is accepted:
+A table or a VCF file is accepted for both options; the templates are `my_snps.tsv` and
+`my_indels.vcf`. A table has the following format:
 
 ```
 chrom   pos       ref   alt   genotype
@@ -47,7 +48,7 @@ deletions.
 
 ### RNA editing sites (`--editing`)
 
-Template `my_editing_by_population.tsv`:
+A table is accepted; the template is `my_editing_by_population.tsv`:
 
 ```
 chrom   pos       strand   level   cell_population
@@ -71,7 +72,7 @@ populations (ubiquitous editing). The template `my_editing.tsv` lists ubiquitous
 
 ### Somatic mutations (`--somatic`)
 
-Template `my_somatic.tsv`; a table or a VCF file is accepted:
+A table or a VCF file is accepted; the template is `my_somatic.tsv`:
 
 ```
 chrom   pos       ref   alt
@@ -85,8 +86,8 @@ chr19   45120212  T     C
 
 Only single-nucleotide substitutions are supported. For each chromosome, up to 400 mutations
 (`--somatic-mutations`) are sampled uniformly from the listed sites that are expressed in the
-simulated data and placed on the clonal phylogeny of one cell population.
-Somatic mutations can be omitted with `--no-somatic`.
+simulated data and placed on the clonal phylogeny of one cell population. Somatic mutations
+can be omitted with `--no-somatic`.
 
 ### Cell-population labels (`--cell-labels`)
 
@@ -142,10 +143,9 @@ scvarsim simulate --inputs user_inputs --out user_output --threads 4
 
 ## Output
 
-The output files are described in the
-[default tutorial](default_simulation.md#output). The cell population
-of each simulated cell is listed in `cells.tsv`, and the population of each
-cell-population-specific editing site in the `cell_population` column of
+The output files are described in the [default tutorial](default_simulation.md#output). The
+cell population of each simulated cell is listed in `cells.tsv`, and the population of each
+cell-population-specific editing site is given in the `cell_population` column of
 `truth/rna_editing_sites.tsv` (`all` for ubiquitous sites). Cell-level read counts in
 `truth/cell_allele_counts.tsv.gz` can be aggregated by cell population; the following code
 summarizes the edited and total reads of a cell-population-specific site in each population:

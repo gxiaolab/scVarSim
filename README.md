@@ -33,19 +33,22 @@ the versions of all dependencies:
 ```bash
 git clone https://github.com/gxiaolab/scVarSim.git
 cd scVarSim
-conda env create -f environment.yml          # 10-20 min
+conda env create -f environment.yml
 conda activate scvarsim
 Rscript -e 'remotes::install_github("JSB-UCLA/scDesign2", ref = "f32cfe0ec4cbfb48af5781502c92cec0d7ef0552", upgrade = "never")'
 pip install .
-scvarsim check                               # the last line should read "All good."
+scvarsim check
 ```
+
+Creating the conda environment takes approximately 10–20 min. When the installation is
+complete, the last line printed by `scvarsim check` reads `All good.`
 
 ## Quick Start
 
-The following commands simulate the example dataset: 10x Genomics Chromium 3′ v2 scRNA-seq
-reads of the human lymphoblastoid cell line GM12878 (Osorio et al., 2019; 7,238 cells),
-restricted to a 1-Mb region of chromosome 19. First, download the resource files and the
-example dataset:
+The following commands simulate the example dataset, which comprises 10x Genomics Chromium
+3′ v2 scRNA-seq reads of the human lymphoblastoid cell line GM12878 (Osorio et al., 2019;
+7,238 cells) restricted to a 1-Mb region of chromosome 19. First, download the resource files
+and the example dataset:
 
 ```bash
 wget https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_resources.tar.gz
@@ -85,12 +88,14 @@ the [tutorial](tutorials/default_simulation.md#output).
 
 The tutorials demonstrate the applications of **scVarSim**:
 
-- [Simulation with default settings](tutorials/default_simulation.md): inference of
-  ground-truth events from a BAM file, simulation parameters, output files and reference
-  resources for complete chromosomes.
-- [Simulation with user-specified ground truth](tutorials/user_specified_ground_truth.md):
-  user-specified germline SNPs and indels, RNA editing sites (including
-  cell-population-specific editing), somatic mutations and cell-population labels.
+- The tutorial [Simulation with default settings](tutorials/default_simulation.md) describes
+  the inference of ground-truth events from a BAM file, the simulation parameters, the output
+  files and the reference resources for complete chromosomes.
+- The tutorial
+  [Simulation with user-specified ground truth](tutorials/user_specified_ground_truth.md)
+  describes how germline SNPs and indels, RNA editing sites (including
+  cell-population-specific editing), somatic mutations and cell-population labels are
+  specified by the user.
 
 ## Contact
 
@@ -100,13 +105,14 @@ Any questions or suggestions on **scVarSim** are welcome. Please report them on
 
 ## Related Manuscripts
 
-- **scVarSim**: *scVarSim enables nucleotide-resolution simulation of single-cell
-  transcriptomes* (in preparation).
-- Read simulation, **scReadSim**: Yan, G., Song, D. & Li, J. J. scReadSim: a single-cell
-  RNA-seq and ATAC-seq read simulator. *Nature Communications* **14**, 7482 (2023).
-- Count simulation, **scDesign2**: Sun, T., Song, D., Li, W. V. & Li, J. J. scDesign2: a
-  transparent simulator that generates high-fidelity single-cell gene expression count data
-  with gene correlations captured. *Genome Biology* **22**, 163 (2021).
-- Resource files: DARNED (Kiran, A. & Baranov, P. V., *Bioinformatics*, 2010) and the
-  allelic-ratio distribution of King et al. (2026). The example dataset uses GM12878 data
-  from Osorio et al. (2019; GEO GSM3596321) and dbSNP build 151.
+- **scVarSim** is described in the manuscript *scVarSim enables nucleotide-resolution
+  simulation of single-cell transcriptomes*, which is in preparation.
+- Reads are simulated with **scReadSim** (Yan, G., Song, D. & Li, J. J. scReadSim: a
+  single-cell RNA-seq and ATAC-seq read simulator. *Nature Communications* **14**, 7482, 2023).
+- UMI counts are simulated with **scDesign2** (Sun, T., Song, D., Li, W. V. & Li, J. J.
+  scDesign2: a transparent simulator that generates high-fidelity single-cell gene expression
+  count data with gene correlations captured. *Genome Biology* **22**, 163, 2021).
+- The resource files comprise the DARNED database (Kiran, A. & Baranov, P. V.,
+  *Bioinformatics*, 2010) and the allelic-ratio distribution of King et al. (2026). The
+  example dataset uses GM12878 data from Osorio et al. (2019; GEO GSM3596321) and dbSNP
+  build 151.

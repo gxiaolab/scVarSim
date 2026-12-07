@@ -1,10 +1,10 @@
 # Simulation with default settings
 
-This tutorial describes a complete simulation with scVarSim using the default settings: the
-inference of ground-truth events from a BAM file, the generation of synthetic reads and the
-output files. Installation is described in the
-[README](../README.md#installation); commands are run from the directory into which the data
-are downloaded. The specification of ground-truth events by the user is described in the
+This tutorial describes a complete simulation with scVarSim using the default settings. It
+covers the inference of ground-truth events from a BAM file, the generation of synthetic
+reads and the output files. Installation is described in the
+[README](../README.md#installation), and commands are run from the directory into which the
+data are downloaded. The specification of ground-truth events by the user is described in the
 [user-specified ground truth tutorial](user_specified_ground_truth.md).
 
 The input is a BAM file of 10x Genomics Chromium 3′ scRNA-seq data together with the
@@ -52,6 +52,8 @@ the workflow and is not a catalog of somatic mutations.
 
 ## Stage 1: Preprocessing and inference of ground-truth events
 
+Ground-truth events are inferred from the input BAM file with `scvarsim prepare`:
+
 ```bash
 scvarsim prepare \
   --bam                       scvarsim_example/GM12878_chr19_example.bam \
@@ -69,20 +71,21 @@ scvarsim prepare \
 
 `scvarsim prepare` processes the input BAM file in three steps.
 
-1. **Read filtering.** Reads lacking a cell barcode (`CB`) or UMI (`UB`) tag are removed, and
+1. **Reads are filtered.** Reads lacking a cell barcode (`CB`) or UMI (`UB`) tag are removed, and
    PCR duplicates are collapsed within each cell (`umi_tools dedup`, exact UMI matching). Two
    classes of reads that produce systematic artifacts during read reconstruction are
    excluded: reads that are both soft-clipped and spliced, and reads spanning an intron
    longer than 10 kb.
-2. **Candidate detection.** Reads are aggregated across all cells. Candidate germline
+2. **Candidate events are detected.** Reads are aggregated across all cells. Candidate germline
    variants and somatic mutations are called with `bcftools mpileup` and `bcftools call -mv`
    (minimum mapping and base quality 20; variant quality ≥ 20). Candidate RNA editing sites
    are identified at the positions listed in the RNA editing database with `samtools mpileup`
    (minimum mapping and base quality 20) and retained if supported by at least three reads
    carrying the reference allele and three reads carrying the edited allele.
-3. **Assignment to event classes.** Candidates are matched to the reference databases by
-   genomic position and reference and alternative alleles (dbSNP, DARNED and the
-   demonstration somatic mutation database in the example):
+3. **Candidates are assigned to event classes.** Candidates are matched to the reference
+   databases (dbSNP, DARNED and the demonstration somatic mutation database in the example)
+   by genomic position and by reference and alternative alleles, according to the following
+   criteria:
 
 | event class | candidates | inclusion criterion |
 |:---|:---|:---|
@@ -122,9 +125,8 @@ annotation used for alignment:
 Reference sequences, annotations and dbSNP common variants of complete GRCh38 chromosomes
 are provided as described in
 [Simulation of complete chromosomes](#simulation-of-complete-chromosomes). Chromosome names
-must follow the `chr1`, `chr2`, …
-convention used by GENCODE, UCSC and 10x Genomics references. Stages 1 and 2 are run
-separately for each chromosome.
+must follow the `chr1`, `chr2`, … convention used by GENCODE, UCSC and 10x Genomics
+references. Stages 1 and 2 are run separately for each chromosome.
 
 ### Reference resources
 
@@ -146,6 +148,8 @@ used after conversion to these formats, and catalogs of somatic mutations, such 
 can be supplied to `--somatic-database` as VCF files.
 
 ## Stage 2: Simulation
+
+Synthetic reads and ground-truth annotations are generated with `scvarsim simulate`:
 
 ```bash
 scvarsim simulate --inputs example_inputs --out example_output --threads 4
@@ -184,23 +188,27 @@ parameters can be changed:
 
 ## Output
 
-**`reads/`**: synthetic reads, named according to the Cell Ranger convention
+The output directory contains the synthetic reads, the synthetic UMI count matrices and the
+ground-truth annotations.
+
+The directory `reads/` contains the synthetic reads, which are named according to the Cell
+Ranger convention:
 
 | file | content |
 |:---|:---|
 | `GM12878_chr19_example_S1_L001_R1_001.fastq.gz` | read 1: cell barcode (16 nt) and UMI (10 nt) |
 | `GM12878_chr19_example_S1_L001_R2_001.fastq.gz` | read 2: cDNA |
 
-**`cells.tsv`**: synthetic cell barcodes and cell-population labels
+The file `cells.tsv` lists the synthetic cell barcodes and their cell-population labels.
 
-**`expression/`**: synthetic expression
+The directory `expression/` contains the synthetic UMI count matrices:
 
 | file | content |
 |:---|:---|
 | `gene_counts.tsv.gz` | synthetic gene-by-cell UMI count matrix |
 | `intergene_counts.tsv.gz` | synthetic intergene-by-cell UMI count matrix |
 
-**`truth/`**: ground-truth annotations
+The directory `truth/` contains the ground-truth annotations:
 
 | file | content |
 |:---|:---|
@@ -223,10 +231,11 @@ introduction of sequencing errors. Because an event can be detected only if it i
 represented in the reads, benchmarking ground truth should be restricted to sites with read
 support, for example `alt_reads > 0` or `edited_reads > 0`.
 
-`cell_allele_counts.tsv.gz` provides the single-cell ground truth: for each SNP, indel, RNA
-editing site and somatic mutation, and for each cell with at least one covering read, the
-number of reads carrying the alternative (or edited) allele, the total number of covering
-reads and their ratio (the allelic ratio, or the cell-level editing level).
+The file `cell_allele_counts.tsv.gz` provides the single-cell ground truth. For each SNP,
+indel, RNA editing site and somatic mutation, and for each cell with at least one covering
+read, it reports the number of reads carrying the alternative (or edited) allele, the total
+number of covering reads and their ratio (the allelic ratio, or the cell-level editing
+level).
 
 ## Simulation of complete chromosomes
 
@@ -261,10 +270,11 @@ obtained from the COSMIC website:
 1. Register at <https://cancer.sanger.ac.uk/cosmic/register> (free for academic use) and log
    in.
 2. Download the GRCh38 files Genome Screens Mutant VCF (normalized) and Non Coding Variants
-   VCF (normalized) from <https://cancer.sanger.ac.uk/cosmic/download/cosmic>
-   (for release v104:
-   [Genome Screens Mutant](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal),
-   [Non Coding Variants](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal)).
+   VCF (normalized) from <https://cancer.sanger.ac.uk/cosmic/download/cosmic>. For release
+   v104, the direct links are
+   [Genome Screens Mutant](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/genomescreensmutantvcfnormal)
+   and
+   [Non Coding Variants](https://cancer.sanger.ac.uk/cosmic/download/cosmic/v104/noncodingvariantsvcfnormal).
 3. Extract the two archives:
 
 ```bash
@@ -303,7 +313,7 @@ computational resources required for complete chromosomes are listed under
 
 | message or question | explanation |
 |:---|:---|
-| `cannot find …` | the conda environment is not active; run `conda activate scvarsim` and `scvarsim check` |
-| `WARNING: … quota(s) could not be filled` | reported when fewer somatic candidate sites are expressed than the number of somatic mutations to be simulated (`--somatic-mutations`); all available sites are used |
-| Intermediate files | deleted on completion; `--keep-work` retains them in `example_output/work/` (approximately 100 GB per chromosome) |
-| Computational resources | Stages 1 and 2 are run once per chromosome, for example as separate cluster jobs. The GM12878 simulations of chromosomes 1, 2, 3 and 19 required 16 CPU cores, 260–300 GB of memory and 4–10 h per chromosome |
+| `cannot find …` | The conda environment is not active. Run `conda activate scvarsim` and then `scvarsim check`. |
+| `WARNING: … quota(s) could not be filled` | This warning is reported when fewer somatic candidate sites are expressed than the number of somatic mutations to be simulated (`--somatic-mutations`). All available sites are used. |
+| Intermediate files | Intermediate files are deleted on completion. The option `--keep-work` retains them in `example_output/work/` (approximately 100 GB per chromosome). |
+| Computational resources | Stages 1 and 2 are run once per chromosome, for example as separate cluster jobs. The GM12878 simulations of chromosomes 1, 2, 3 and 19 required 16 CPU cores, 260–300 GB of memory and 4–10 h per chromosome. |
