@@ -23,7 +23,6 @@ nucleotide-resolution simulation of single-cell transcriptomes* (in preparation)
 2. [Quick Start](#quick-start)
 3. [Tutorials](#tutorials)
 4. [Contact](#contact)
-5. [Related Manuscripts](#related-manuscripts)
 
 ## Installation
 
