@@ -16,7 +16,7 @@ are provided in the `scvarsim_example` directory.
 1. [File formats](#file-formats)
 2. [Simulation](#simulation)
 3. [Output](#output)
-4. [Simulation of complete chromosomes](#simulation-of-complete-chromosomes)
+4. [Reference materials for complete chromosomes](#reference-materials-for-complete-chromosomes)
 
 ## File formats
 
@@ -162,11 +162,13 @@ print(site.groupby("cell_population")[["alt_reads", "total_reads"]].sum())
 Edited reads are observed only in cells of the assigned population (`pop1`); reads from all
 other populations remain unedited at this site.
 
-## Simulation of complete chromosomes
+## Reference materials for complete chromosomes
 
-The reference sequence and annotation of each GRCh38 chromosome are provided as a separate
-download, as listed in the
-[default tutorial](default_simulation.md#simulation-of-complete-chromosomes):
+The reference sequence, gene annotation and dbSNP common variants of each GRCh38 chromosome
+are provided as one download per chromosome. The downloads and the guidance for obtaining the
+COSMIC catalog of somatic mutations are listed in the
+[default tutorial](default_simulation.md#reference-materials-for-complete-chromosomes). A
+download is retrieved and extracted as follows:
 
 ```bash
 CHROM=chr1
@@ -174,25 +176,5 @@ wget https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh
 tar -xzf scvarsim_GRCh38_${CHROM}.tar.gz
 ```
 
-The user-specified files are supplied together with the files of the download; databases are
-required only for event classes that are not specified by the user (dbSNP common variants are
-included in the download; the COSMIC catalog is obtained as described in the
-[default tutorial](default_simulation.md#simulation-of-complete-chromosomes)):
-
-```bash
-scvarsim prepare \
-  --bam                       possorted_genome_bam.bam \
-  --barcodes                  barcodes.tsv.gz \
-  --ref                       scvarsim_GRCh38_chr1/chr1.fa \
-  --annotation                scvarsim_GRCh38_chr1/gencode.v42.basic.chr1.gff3.gz \
-  --chrom                     chr1 \
-  --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
-  --snps                      my_snps.tsv \
-  --indels                    my_indels.vcf \
-  --editing                   my_editing.tsv \
-  --somatic                   my_somatic.tsv \
-  --cell-labels               my_cell_labels.tsv \
-  --out                       chr1_inputs \
-  --threads                   16
-scvarsim simulate --inputs chr1_inputs --out chr1_output --threads 16
-```
+The reference sequence and annotation are supplied to `--ref` and `--annotation`. The dbSNP
+and COSMIC databases are required only for event classes that are not specified by the user.

@@ -25,7 +25,7 @@ Simulations are performed per chromosome. The example dataset is simulated in ap
 2. [Stage 1: Preprocessing and inference of ground-truth events](#stage-1-preprocessing-and-inference-of-ground-truth-events)
 3. [Stage 2: Simulation](#stage-2-simulation)
 4. [Output](#output)
-5. [Simulation of complete chromosomes](#simulation-of-complete-chromosomes)
+5. [Reference materials for complete chromosomes](#reference-materials-for-complete-chromosomes)
 6. [Troubleshooting](#troubleshooting)
 
 ## Example data
@@ -124,9 +124,9 @@ annotation used for alignment:
 
 Reference sequences, annotations and dbSNP common variants of complete GRCh38 chromosomes
 are provided as described in
-[Simulation of complete chromosomes](#simulation-of-complete-chromosomes). Chromosome names
-must follow the `chr1`, `chr2`, … convention used by GENCODE, UCSC and 10x Genomics
-references. Stages 1 and 2 are run separately for each chromosome.
+[Reference materials for complete chromosomes](#reference-materials-for-complete-chromosomes).
+Chromosome names must follow the `chr1`, `chr2`, … convention used by GENCODE, UCSC and 10x
+Genomics references. Stages 1 and 2 are run separately for each chromosome.
 
 ### Reference resources
 
@@ -144,7 +144,8 @@ same format:
 databases are required only for the event classes that are inferred from the input BAM file
 and not specified by the user. Other databases, such as REDIportal for RNA editing, can be
 used after conversion to these formats, and catalogs of somatic mutations, such as COSMIC
-(Tate et al., 2019; see [Simulation of complete chromosomes](#simulation-of-complete-chromosomes)),
+(Tate et al., 2019; see
+[Reference materials for complete chromosomes](#reference-materials-for-complete-chromosomes)),
 can be supplied to `--somatic-database` as VCF files.
 
 ## Stage 2: Simulation
@@ -237,15 +238,40 @@ read, it reports the number of reads carrying the alternative (or edited) allele
 number of covering reads and their ratio (the allelic ratio, or the cell-level editing
 level).
 
-## Simulation of complete chromosomes
+## Reference materials for complete chromosomes
 
-The example is restricted to a 1-Mb region. For complete chromosomes, the reference resources
-of each GRCh38 chromosome are provided as a separate download:
+The example dataset is restricted to a 1-Mb region. The following reference materials are
+provided for the simulation of complete GRCh38 chromosomes.
 
-[chr1](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr1.tar.gz) · [chr2](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr2.tar.gz) · [chr3](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr3.tar.gz) · [chr4](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr4.tar.gz) · [chr5](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr5.tar.gz) · [chr6](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr6.tar.gz) ·
-[chr7](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr7.tar.gz) · [chr8](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr8.tar.gz) · [chr9](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr9.tar.gz) · [chr10](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr10.tar.gz) · [chr11](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr11.tar.gz) · [chr12](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr12.tar.gz) ·
-[chr13](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr13.tar.gz) · [chr14](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr14.tar.gz) · [chr15](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr15.tar.gz) · [chr16](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr16.tar.gz) · [chr17](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr17.tar.gz) · [chr18](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr18.tar.gz) ·
-[chr19](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr19.tar.gz) · [chr20](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr20.tar.gz) · [chr21](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr21.tar.gz) · [chr22](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr22.tar.gz) · [chrX](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chrX.tar.gz) · [chrY](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chrY.tar.gz)
+### Reference sequence, gene annotation and genetic variants
+
+The reference sequence, gene annotation and common genetic variants of each GRCh38
+chromosome are provided as one download per chromosome, for chromosomes
+[1](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr1.tar.gz),
+[2](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr2.tar.gz),
+[3](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr3.tar.gz),
+[4](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr4.tar.gz),
+[5](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr5.tar.gz),
+[6](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr6.tar.gz),
+[7](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr7.tar.gz),
+[8](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr8.tar.gz),
+[9](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr9.tar.gz),
+[10](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr10.tar.gz),
+[11](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr11.tar.gz),
+[12](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr12.tar.gz),
+[13](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr13.tar.gz),
+[14](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr14.tar.gz),
+[15](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr15.tar.gz),
+[16](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr16.tar.gz),
+[17](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr17.tar.gz),
+[18](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr18.tar.gz),
+[19](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr19.tar.gz),
+[20](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr20.tar.gz),
+[21](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr21.tar.gz),
+[22](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chr22.tar.gz),
+[X](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chrX.tar.gz)
+and [Y](https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh38_chrY.tar.gz).
+A download is retrieved and extracted as follows:
 
 ```bash
 CHROM=chr1
@@ -253,7 +279,8 @@ wget https://github.com/gxiaolab/scVarSim/releases/download/v2.0.0/scvarsim_GRCh
 tar -xzf scvarsim_GRCh38_${CHROM}.tar.gz
 ```
 
-Each download contains the following files (shown for chromosome 1):
+Each download contains the following files, which are shown for chromosome 1 together with
+the option of `scvarsim prepare` to which each file is supplied:
 
 | file | content | option |
 |:---|:---|:---|
@@ -261,11 +288,19 @@ Each download contains the following files (shown for chromosome 1):
 | `gencode.v42.basic.chr1.gff3.gz` | GENCODE v42 basic gene annotation (primary assembly) | `--annotation` |
 | `dbsnp_b151_common_chr1.vcf.gz` | dbSNP build 151 common variants | `--genetic-variants-database` |
 
+The sequence and annotation correspond to GENCODE release 42. If the reads were aligned with
+a different GRCh38 annotation, the reference sequence and annotation used for alignment can
+be supplied instead.
+
+### Allelic ratios and RNA editing database
+
 The allelic-ratio distribution and the DARNED RNA editing database in
 `scvarsim_resources.tar.gz` (see [Example data](#example-data)) apply to all chromosomes.
 
+### Somatic mutation database
+
 The COSMIC catalog of somatic mutations (Tate et al., 2019) cannot be redistributed and is
-obtained from the COSMIC website:
+obtained from the COSMIC website in three steps:
 
 1. Register at <https://cancer.sanger.ac.uk/cosmic/register> (free for academic use) and log
    in.
@@ -282,32 +317,10 @@ mkdir cosmic
 for f in Cosmic_*_VcfNormal_*_GRCh38.tar; do tar -xf "$f" -C cosmic; done
 ```
 
-The genome-wide COSMIC files are supplied to `--somatic-database` for every chromosome;
-records of other chromosomes are ignored. A complete chromosome is then simulated as follows,
-with the BAM file and cell barcodes of a Cell Ranger or STARsolo alignment to GRCh38 (see
-[Input data](#input-data)):
-
-```bash
-scvarsim prepare \
-  --bam                       possorted_genome_bam.bam \
-  --barcodes                  barcodes.tsv.gz \
-  --ref                       scvarsim_GRCh38_chr1/chr1.fa \
-  --annotation                scvarsim_GRCh38_chr1/gencode.v42.basic.chr1.gff3.gz \
-  --chrom                     chr1 \
-  --allelic-ratios            scvarsim_resources/allelic_ratio_all_pooled.rds \
-  --genetic-variants-database scvarsim_GRCh38_chr1/dbsnp_b151_common_chr1.vcf.gz \
-  --rna-editing-database      scvarsim_resources/DARNED_hg38.txt.gz \
-  --somatic-database          cosmic/Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz \
-                              cosmic/Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz \
-  --out                       chr1_inputs \
-  --threads                   16
-scvarsim simulate --inputs chr1_inputs --out chr1_output --threads 16
-```
-
-If the reads were aligned with a different GRCh38 annotation, the reference sequence and
-annotation used for alignment can be supplied instead of the files of the download. The
-computational resources required for complete chromosomes are listed under
-[Troubleshooting](#troubleshooting).
+The two extracted VCF files (`Cosmic_GenomeScreensMutant_Normal_v104_GRCh38.vcf.gz` and
+`Cosmic_NonCodingVariants_Normal_v104_GRCh38.vcf.gz`) are supplied together to
+`--somatic-database`. The files are genome-wide and are used for every chromosome, because
+records of other chromosomes are ignored.
 
 ## Troubleshooting
 

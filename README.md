@@ -90,7 +90,7 @@ The tutorials demonstrate the applications of **scVarSim**:
 
 - The tutorial [Simulation with default settings](tutorials/default_simulation.md) describes
   the inference of ground-truth events from a BAM file, the simulation parameters, the output
-  files and the reference resources for complete chromosomes.
+  files and the reference materials for complete chromosomes.
 - The tutorial
   [Simulation with user-specified ground truth](tutorials/user_specified_ground_truth.md)
   describes how germline SNPs and indels, RNA editing sites (including
