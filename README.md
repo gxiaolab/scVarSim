@@ -94,7 +94,8 @@ The tutorials demonstrate the applications of **scVarSim**:
 ## Contact
 
 Any questions or suggestions on **scVarSim** are welcome. Please report them on
-[issues](https://github.com/gxiaolab/scVarSim/issues).
+[issues](https://github.com/gxiaolab/scVarSim/issues), or contact Weijian Wang
+([weijianwang@ucla.edu](mailto:weijianwang@ucla.edu)).
 
 ## Related Manuscripts
 
