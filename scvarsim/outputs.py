@@ -69,12 +69,45 @@ def write_germline_vcf(snp_tsv, indel_tsv, out_vcf):
     sh("bgzip -f '%s' && tabix -f -p vcf '%s.gz'" % (out_vcf, out_vcf))
 
 
+def _read_indel_log(path, columns):
+    """The engine's log of introduced indels (one row per read), empty if no indel was placed."""
+    try:
+        return pd.read_csv(path, usecols=columns)
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        return pd.DataFrame(columns=columns)
+
+
+def _reads_covering(w, bed12, sites, engine):
+    """Reads of each cell that cover each site: {(site index, cell barcode): reads}.
+
+    A read covers a site when the position lies inside one of its aligned blocks (not in an
+    intron), by the engine's own coordinate mapping.
+    """
+    sbed = w("_site_positions.bed")
+    sites[["chrom"]].assign(start=sites["pos"].astype(int) - 1, end=sites["pos"].astype(int),
+                            i=range(len(sites))).to_csv(sbed, sep="\t", header=False, index=False)
+    res = subprocess.run(["bash", "-o", "pipefail", "-c",
+                          "bedtools intersect -a '%s' -b '%s' -wa -wb" % (sbed, bed12)],
+                         stdout=subprocess.PIPE, universal_newlines=True, check=True)
+    os.remove(sbed)
+    cov = {}
+    for line in res.stdout.splitlines():
+        f = line.split("\t")
+        i, rstart, name, strand, bsz, bst = int(f[3]), int(f[5]), f[7], f[9], f[14], f[15]
+        blocks = engine._parse_bed12_blocks(rstart, bsz, bst)
+        if engine._genomic_pos_to_read_pos(int(sites["pos"].iat[i]), blocks, strand) is None:
+            continue
+        cov[(i, name[:16])] = cov.get((i, name[:16]), 0) + 1
+    return cov
+
+
 def cell_allele_counts(w, t, pre):
     """Per-cell ALT reads, total reads and ALT fraction at every SNP, indel, RNA editing site
     and somatic mutation, as one long table (cells without covering reads are omitted).
 
-    SNPs, RNA editing sites and somatic mutations come from the engine's per-cell matrices
-    (one row per site and read orientation; the rows of a site are summed). Indels: the reads
+    SNPs and RNA editing sites come from the engine's per-cell matrices (one row per site and
+    read orientation; the rows of a site are summed). Somatic mutations: the ALT reads come
+    from the same matrices and the total from the reads covering the position. Indels: the reads
     carrying each indel come from the engine's indel log, and the reads covering it are found
     with the engine's own rule (both ends of the indel inside an exon block of the read).
     """
@@ -109,9 +142,27 @@ def cell_allele_counts(w, t, pre):
         a_long = alt.stack()
         tot_long = a_long + ref.stack()
         df = pd.DataFrame({"alt_reads": a_long, "total_reads": tot_long})
-        df = df[df["total_reads"] > 0]
         df.index.names = ["chrom", "pos", "ref", "alt", "class", "cell"]
-        parts.append(df.reset_index())
+        df = df.reset_index()
+        # Somatic mutations: the engine's matrices hold only the reads that receive the
+        # mutation (reads of carrier cells on the mutated allele), so they lack the reference
+        # reads of carrier and non-carrier cells. The total is the number of reads of each
+        # cell that cover the position, taken from the read alignments.
+        som = df[df["class"] == "somatic"]
+        if len(som) and os.path.exists(pre + ".read.bed12"):
+            sites = som[["chrom", "pos", "ref", "alt"]].drop_duplicates().reset_index(drop=True)
+            cov = _reads_covering(w, pre + ".read.bed12", sites, engine)
+            alt_n = {(c, int(p), cell): n for c, p, cell, n in
+                     zip(som["chrom"], som["pos"], som["cell"], som["alt_reads"]) if n > 0}
+            rows = []
+            for (i, cell), n in cov.items():
+                c, p = sites["chrom"].iat[i], int(sites["pos"].iat[i])
+                rows.append((c, p, sites["ref"].iat[i], sites["alt"].iat[i], "somatic", cell,
+                             alt_n.get((c, p, cell), 0), n))
+            df = pd.concat([df[df["class"] != "somatic"],
+                            pd.DataFrame(rows, columns=df.columns)], ignore_index=True)
+        df = df[df["total_reads"] > 0]
+        parts.append(df)
 
     ind = pd.read_csv(w("indels.txt"), sep="\t", dtype={"allelic": str})
     bed12 = pre + ".read.bed12"
@@ -137,9 +188,9 @@ def cell_allele_counts(w, t, pre):
             cov[(i, name[:16])] = cov.get((i, name[:16]), 0) + 1
         alt_n = {}
         ind_csv = pre + ".introduced_indel.csv"
-        if os.path.exists(ind_csv) and os.path.getsize(ind_csv) > 0:
-            ir = pd.read_csv(ind_csv, usecols=["read_name", "indel_chrom", "indel_genome_pos",
-                                               "indel_ref", "indel_alt"])
+        ir = _read_indel_log(ind_csv, ["read_name", "indel_chrom", "indel_genome_pos",
+                                       "indel_ref", "indel_alt"])
+        if len(ir):
             key = {(c, int(p), str(r), str(a)): i for i, (c, p, r, a) in
                    enumerate(zip(ind["chrom"], ind["pos"], ind["ref"], ind["alt"]))}
             for c, p, r, a, rn in zip(ir["indel_chrom"], ir["indel_genome_pos"], ir["indel_ref"],
@@ -245,9 +296,9 @@ def organize(work, out, name, threads=4, keep_work=False):
     # indels: reads that carry each indel
     ind_in = pd.read_csv(w("indels.txt"), sep="\t", dtype={"allelic": str})
     ind_csv = pre + ".introduced_indel.csv"
-    if os.path.exists(ind_csv) and os.path.getsize(ind_csv) > 0:
-        ir = pd.read_csv(ind_csv, usecols=["indel_chrom", "indel_genome_pos", "indel_ref", "indel_alt",
-                                           "num_original_reads_covering"])
+    ir = _read_indel_log(ind_csv, ["indel_chrom", "indel_genome_pos", "indel_ref", "indel_alt",
+                                   "num_original_reads_covering"])
+    if len(ir):
         ir = (ir.groupby(["indel_chrom", "indel_genome_pos", "indel_ref", "indel_alt"], as_index=False)
               .agg(alt_reads=("indel_alt", "size"), reads_covering=("num_original_reads_covering", "first")))
         ir.columns = ["chrom", "pos", "ref", "alt", "alt_reads", "reads_covering"]

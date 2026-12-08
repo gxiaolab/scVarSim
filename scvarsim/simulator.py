@@ -272,6 +272,27 @@ import subprocess
 import pysam
 
 
+INDEL_LOG_COLUMNS = ("read_name,sequence,original_length,new_length,strand,indel_pos,indel_type,"
+                     "indel_shift,indel_genome_pos,indel_chrom,indel_ref,indel_alt,"
+                     "num_original_reads_covering")
+
+
+def ensure_indel_log_header(path):
+    """Give the engine's log of introduced indels its header when no indel reached a read.
+
+    Added for scVarSim (not in the 20261110 driver): the engine then writes a file without
+    columns, on which its own output_vcf_from_csvs stops (pandas EmptyDataError). This happens
+    when the indel list is empty or when no read of the right haplotype covers an indel. A
+    header-only file is read as an empty table; files with records are left unchanged.
+    """
+    if os.path.exists(path):
+        with open(path) as fh:
+            if fh.readline().strip():
+                return
+    with open(path, "w") as fh:
+        fh.write(INDEL_LOG_COLUMNS + "\n")
+
+
 def load_somatic_snvs(vcf, chrom):
     """scIsoSim._load_cosmic_snvs(vcf, chrom), or an empty table when the VCF has no records.
 
@@ -1842,6 +1863,7 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
                 errors_from_profile(error_profile, outdirectory, BED_filename_combined_pre)
             # Apply germline SNPs, RNA edits and somatic SNVs (all in read_editing_positions.csv).
             scIsoSim.mutate_fastq_sequences_parallel(read_editing_pos = outdirectory + "/" + "read_editing_positions.csv", input_read1 = outdirectory + "/" + BED_filename_combined_pre + ".ErrorIncluded.read1.bed2fa.sorted.fq", input_read2 = outdirectory + "/" + BED_filename_combined_pre + ".ErrorIncluded.read2.bed2fa.sorted.fq", output_read1 = outdirectory + "/" + BED_filename_combined_pre + ".EditingIncluded_ErrorIncluded.read1.bed2fa.sorted.fq", output_read2 = outdirectory + "/" + BED_filename_combined_pre + ".EditingIncluded_ErrorIncluded.read2.bed2fa.sorted.fq", synthetic_editing = outdirectory + "/" +'Synthetic_RNA_editing_events.csv',outdirectory = outdirectory, ErrorInclude = Embed_seq_error)
+            ensure_indel_log_header(outdirectory + "/" + BED_filename_combined_pre + ".introduced_indel.csv")
             scIsoSim.output_vcf_from_csvs(snv_csv = outdirectory + "/ErrorIncluded_Synthetic_RNA_editing_events.csv", indel_csv = outdirectory + "/" + BED_filename_combined_pre + ".introduced_indel.csv", out_vcf = outdirectory + "/variants.vcf")
     finally:
         os.chdir(_cwd)
