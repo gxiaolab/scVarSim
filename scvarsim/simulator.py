@@ -18,8 +18,11 @@ turned into an importable function. The model is unchanged:
     - somatic: the script always simulated somatic mutations. scVarSim skips that step when
       there is no somatic candidate site.
 
-The engine (engine.py) is scEditSim_20240708.py byte-for-byte
-(md5 09caacbe15637ec59f0ecf28f569a624).
+The engine (engine.py) is scEditSim_20240708.py (md5 09caacbe15637ec59f0ecf28f569a624) with one
+change made on 2026-12-11: the log prefix of 12 print statements reads [scVarSim] instead of
+[scEditSim] (md5 4668504a8551d6a0f60e47b8f3e0297e). On the same date, log and error messages of
+this module were reworded (the scVarSim name; no COSMIC or coding/noncoding labels). The
+simulation code is unchanged.
 """
 import os
 import sys
@@ -565,7 +568,7 @@ def introduce_somatic_mutations_clonal(outdirectory, BED_filename_combined_pre, 
         else:
             print("[clonal-somatic] %s candidates: 0" % k)
     if all(len(v) == 0 for v in pools.values()):
-        raise RuntimeError("[clonal-somatic] no covered COSMIC candidates; nothing to place.")
+        raise RuntimeError("[clonal-somatic] no covered somatic candidates; nothing to place.")
 
     # ---- 5. allocate the mutations to (class, celltype, clone) targets ---------------
     cells_per_ct = {ct: len(trees[ct]['subtree_cells']["%s_C0" % ct]) for ct in trees}
@@ -1267,8 +1270,8 @@ def introduce_somatic_mutations_phylo(outdirectory, BED_filename_combined_pre, r
     for k, v in pools.items():
         if len(v):
             q = np.percentile(v['depth'], [50, 90])
-            print("[phylo] expressed %s COSMIC sites (>=%d read): %d (site depth median=%d q90=%d)"
-                  % (k, min_site_reads, len(v), q[0], q[1]))
+            print("[phylo] expressed somatic candidate sites (>=%d read): %d (site depth median=%d q90=%d)"
+                  % (min_site_reads, len(v), q[0], q[1]))
     # Persist the SAMPLING FRAME so the absence of coverage conditioning is testable after
     # the fact: the chosen sites' depth distribution must be indistinguishable from this
     # (two-sample KS), which is exactly what the depth-uniform model would fail.
@@ -1291,8 +1294,7 @@ def introduce_somatic_mutations_phylo(outdirectory, BED_filename_combined_pre, r
         cand.append(pl.iloc[rng.choice(len(pl), size=take, replace=False)])
     cand = pd.concat(cand, ignore_index=True).drop_duplicates(subset=["pos"]).reset_index(drop=True)
     cand["cand_id"] = cand.index
-    print("[phylo] screening %d uniformly drawn candidate sites (%s)"
-          % (len(cand), dict(cand["class"].value_counts())))
+    print("[phylo] screening %d uniformly drawn candidate sites" % len(cand))
 
     cbed = "%s/_phy_cand.bed" % outdirectory
     cand[["chrom", "start", "pos", "cand_id"]].sort_values(["chrom", "start"]).to_csv(
@@ -1386,14 +1388,14 @@ def introduce_somatic_mutations_phylo(outdirectory, BED_filename_combined_pre, r
         mut["celltype"] = "NA"
     mut["n_cells_subtree"] = mut["clone_id"].map(lambda c: len(subtree[c]))
     acc = len(mut) / float(len(cand))
-    print("[phylo] accepted %d/%d (coding %d, noncoding %d); screen = >=%d alt read(s) from the "
+    print("[phylo] accepted %d/%d; screen = >=%d alt read(s) from the "
           "mutation's own clade; acceptance rate %.1f%% of screened candidates"
-          % (len(mut), len(cand), int((mut["class"] == "coding").sum()),
-             int((mut["class"] == "noncoding").sum()), require_alt_reads, 100 * acc))
+          % (len(mut), len(cand), require_alt_reads, 100 * acc))
     if shortfall:
-        print("[phylo] WARNING: %d (class,branch) quota(s) could not be filled from eligible "
+        print("[phylo] WARNING: %d branch quota(s) could not be filled from eligible "
               "candidates and were redistributed: %s"
-              % (len(shortfall), shortfall[:4]))
+              % (len(shortfall), [{key: val for key, val in s.items() if key != "class"}
+                                  for s in shortfall[:4]]))
     print("[phylo] mutations by clone depth: %s"
           % dict(sorted(mut["clone_depth"].value_counts().items())))
 
@@ -1726,10 +1728,10 @@ def run(bam, barcodes, reference, annotation, genome_sizes, chrom,
     COSMIC_CODING_VCF = os.path.join(os.path.abspath(outdir), "_empty_coding_pool.vcf")
     COSMIC_NONCODING_VCF = os.path.abspath(somatic_vcf)
 
-    print("[scEditSim] chromosome=%s replicate=%d  somatic model=%s  seeds: CTS=%d SOMATIC=%d ASE=%d"
+    print("[scVarSim] chromosome=%s replicate=%d  somatic model=%s  seeds: CTS=%d SOMATIC=%d ASE=%d"
           % (chr, rep, SOMATIC_MODEL if SOMATIC_CLONAL else "unstructured",
              CTS_SEED, SOMATIC_SEED, ASE_SEED))
-    print("[scEditSim] output directory: %s" % outdirectory)
+    print("[scVarSim] output directory: %s" % outdirectory)
 
     Embed_seq_error = True
     somatic_mutation = bool(somatic)                 # driver: True

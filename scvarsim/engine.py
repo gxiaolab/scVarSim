@@ -4148,7 +4148,7 @@ def scRNA_GenerateBAMCoord_spliced(bed_file, UMI_count_mat_file, synthetic_cell_
     # Initialise output files
     open("%s/%s.read.bed" % (outdirectory, read_bedfile_prename), 'w').close()
     open("%s/%s.read.bed12" % (outdirectory, read_bedfile_prename), 'w').close()
-    print("[scEditSim] Generating splice-aware synthetic reads in BED/BED12 files...")
+    print("[scVarSim] Generating splice-aware synthetic reads in BED/BED12 files...")
     for relative_peak_ind in tqdm(range(len(peak_nonzero_id))):
         peak_ind = peak_nonzero_id[relative_peak_ind]
         rec = open_peak[peak_ind]
@@ -4237,9 +4237,9 @@ def scRNA_GenerateBAMCoord_spliced(bed_file, UMI_count_mat_file, synthetic_cell_
             "%s/%s.read.bed12" % (outdirectory, read_bedfile_prename),
             header=None, index=None, sep='\t', mode='a')
     samfile.close()
-    print("\n[scEditSim] Created:")
-    print("[scEditSim] BED6 file : %s/%s.read.bed" % (outdirectory, read_bedfile_prename))
-    print("[scEditSim] BED12 file: %s/%s.read.bed12" % (outdirectory, read_bedfile_prename))
+    print("\n[scVarSim] Created:")
+    print("[scVarSim] BED6 file : %s/%s.read.bed" % (outdirectory, read_bedfile_prename))
+    print("[scVarSim] BED12 file: %s/%s.read.bed12" % (outdirectory, read_bedfile_prename))
 
 
 def combine_bed12(outdirectory, gene_read_bedfile_prename, intergene_read_bedfile_prename,
@@ -4259,7 +4259,7 @@ def combine_bed12(outdirectory, gene_read_bedfile_prename, intergene_read_bedfil
     BED_filename_combined_pre: `str`
         Base name for the combined output BED12 file.
     """
-    print("[scEditSim] Combining BED12 files from genes and inter-genes.")
+    print("[scVarSim] Combining BED12 files from genes and inter-genes.")
     combine_cmd = (
         "cat %s/%s.read.bed12 %s/%s.read.bed12 | sort -k1,1 -k2,2n > %s/%s.read.bed12"
         % (outdirectory, gene_read_bedfile_prename,
@@ -4272,7 +4272,7 @@ def combine_bed12(outdirectory, gene_read_bedfile_prename, intergene_read_bedfil
     ).communicate()
     if error:
         print('[ERROR] Failed to combine BED12 files:\n', error.decode())
-    print("[scEditSim] Combined BED12: %s/%s.read.bed12" % (outdirectory, BED_filename_combined_pre))
+    print("[scVarSim] Combined BED12: %s/%s.read.bed12" % (outdirectory, BED_filename_combined_pre))
 
 
 def scRNA_BED2FASTQ_spliced(bedtools_directory, seqtk_directory, referenceGenome_file,
@@ -4298,7 +4298,7 @@ def scRNA_BED2FASTQ_spliced(bedtools_directory, seqtk_directory, referenceGenome
     synthetic_fastq_prename: `str`
         Base name for the output FASTQ files.
     """
-    print('[scEditSim] Generating splice-aware FASTA from BED12 (bedtools getfasta -split)...')
+    print('[scVarSim] Generating splice-aware FASTA from BED12 (bedtools getfasta -split)...')
     fasta_read2_cmd = (
         "%s/bedtools getfasta -s -nameOnly -split -fi %s -bed %s/%s.read.bed12 -fo %s/%s.read2.strand.bed2fa.fa"
         % (bedtools_directory, referenceGenome_file,
@@ -4334,7 +4334,7 @@ def scRNA_BED2FASTQ_spliced(bedtools_directory, seqtk_directory, referenceGenome
     ).communicate()
     if error:
         print(error.decode())
-    print('[scEditSim] Converting FASTA to FASTQ...')
+    print('[scVarSim] Converting FASTA to FASTQ...')
     for read_num in ('read1', 'read2'):
         fq_cmd = (
             "%s/seqtk seq -F 'F' %s/%s.%s.bed2fa.fa > %s/%s.%s.bed2fa.fq"
@@ -4347,7 +4347,7 @@ def scRNA_BED2FASTQ_spliced(bedtools_directory, seqtk_directory, referenceGenome
         ).communicate()
         if error:
             print('[ERROR] seqtk %s: %s' % (read_num, error.decode()))
-    print('[scEditSim] Sorting FASTQ files...')
+    print('[scVarSim] Sorting FASTQ files...')
     for read_num in ('read1', 'read2'):
         sort_cmd = (
             "cat %s/%s.%s.bed2fa.fq | paste - - - - | sort -k1,1 -S 3G | tr '\\t' '\\n' "
@@ -4361,9 +4361,9 @@ def scRNA_BED2FASTQ_spliced(bedtools_directory, seqtk_directory, referenceGenome
         ).communicate()
         if error:
             print('[ERROR] sort %s: %s' % (read_num, error.decode()))
-    print("\n[scEditSim] Splice-aware FASTQ files created:")
-    print("[scEditSim] Read 1: %s/%s.read1.bed2fa.sorted.fq" % (outdirectory, synthetic_fastq_prename))
-    print("[scEditSim] Read 2: %s/%s.read2.bed2fa.sorted.fq" % (outdirectory, synthetic_fastq_prename))
+    print("\n[scVarSim] Splice-aware FASTQ files created:")
+    print("[scVarSim] Read 1: %s/%s.read1.bed2fa.sorted.fq" % (outdirectory, synthetic_fastq_prename))
+    print("[scVarSim] Read 2: %s/%s.read2.bed2fa.sorted.fq" % (outdirectory, synthetic_fastq_prename))
 
 
 ##############################################################################

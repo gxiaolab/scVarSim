@@ -134,7 +134,7 @@ def main(argv=None):
                    help="known RNA editing sites, e.g. DARNED: table with columns chrom, "
                         "coordinate, strand, inchr, inrna (DARNED format)")
     d.add_argument("--somatic-database", nargs="+", metavar="VCF",
-                   help="known somatic mutations, e.g. the COSMIC VCF files: one or more VCF files")
+                   help="known somatic mutations: one or more VCF files")
     u = pp.add_argument_group("your own lists (each replaces one class)")
     u.add_argument("--snps", help="germline SNPs (VCF or TSV)")
     u.add_argument("--indels", help="germline indels (VCF or TSV)")

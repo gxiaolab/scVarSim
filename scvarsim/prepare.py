@@ -746,7 +746,7 @@ def prepare(bam, barcodes, reference, annotation, chrom, outdir, allelic_ratios=
                          "list with --editing")
     somatic_database = [somatic_database] if isinstance(somatic_database, str) else (somatic_database or [])
     if need_som and not somatic_database:
-        raise InputError("give --somatic-database (e.g. the COSMIC VCF files) to infer somatic "
+        raise InputError("give --somatic-database (one or more VCF files of known somatic mutations) to infer somatic "
                          "mutation sites from the BAM, your own list with --somatic, or --no-somatic")
     for f in somatic_database:
         if not os.path.exists(f):
